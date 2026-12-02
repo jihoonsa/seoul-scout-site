@@ -26,7 +26,6 @@ export const COLORS = {
   ink: "#141517",
   ground: "#f4f5f3",           // behind the map and outside Seoul (style.css --ground, map-style.js outside)
   store: "#5b5f64",            // a store dot when no trade is chosen
-  storeMuted: "#c4c6c2",       // a store dot that is not a competitor of the chosen trade
   typical: "#d5d7d2",          // the usual Seoul shop or neighborhood, hatched next to this one's ink bar
 };
 

@@ -9,7 +9,7 @@
 
 import { COLORS, GAP_STYLE, STATUS, SUGGESTED_STYLE, gapStyle, hexToRgba, underWhite } from "./colors.js";
 import { DOTS_MIN_ZOOM, LABELS_MIN_ZOOM, StoreDots } from "./store-dots.js";
-import { DOTS_BEFORE, OUTLINE_BEFORE, PARK_DOTS, TINT_BEFORE, WATER_HATCH, baseStyle, labelTexts, parkDotsImage, waterHatchImage } from "./map-style.js";
+import { DOTS_BEFORE, OUTLINE_BEFORE, TINT_BEFORE, WATER_HATCH, baseStyle, labelTexts, setBasePalette, waterHatchImage } from "./map-style.js";
 import {
   SURVIVAL_YEARS, TYPICAL_AREA_M2, WALK_RADIUS_M, circlePolygon, gapSpreadByTrade, simulateOpening,
 } from "./simulation.js";
@@ -21,7 +21,6 @@ import { tradeIcon } from "./icons.js";
 import { closeTour, showTourStep } from "./tour.js";
 import { GROUP_COLORS, addMarkerImages, kindIconKey, markerSvg } from "./shop-markers.js";
 import { MAX_EXTRA_KINDS, kindsFromLink, searchKinds } from "./kind-picker.js";
-import { signalLevel } from "./evidence.js";
 import {
   CUSTOMER_GROUPS, NARROW_KEYS, TIME_BANDS, busiestTime, cleanChoice, curveDays, customerCount, customerCurve, meetsNarrow,
   narrowReferences,
@@ -296,10 +295,9 @@ async function createMap() {
   state.map.keyboard.disableRotation();
   state.map.addControl(new maplibregl.ScaleControl({ maxWidth: 96 }), "bottom-right");   // the atlas's scale bar (D75)
   state.map.on("error", (event) => console.warn("map:", event.error?.message ?? event));
-  state.map.on("styleimagemissing", ({ id }) => {   // the water's hatch and the parks' dots (also after a language switch rebuilds the style)
+  state.map.on("styleimagemissing", ({ id }) => {   // the water's hatch under a map view (D137)
     if (state.map.hasImage(id)) return;
     if (id === WATER_HATCH) state.map.addImage(id, waterHatchImage(), { pixelRatio: 2 });
-    if (id === PARK_DOTS) state.map.addImage(id, parkDotsImage(), { pixelRatio: 2 });
   });
   return new Promise((resolve) => state.map.once("load", resolve));
 }
@@ -628,6 +626,15 @@ function restyleAll() {
   const layer = LAYERS[state.layer];
   state.breaks = layer.value && !layer.diverging ? layerBreaks(layer) : null;
   for (const dong of state.data.dongs) styleDong(dong);
+  syncBasePalette();
+}
+
+// D137: the base map in its Kakao/Naver colours, paler with grey water while a map view colours the areas blue
+function syncBasePalette() {
+  const palette = !isFocused() && (state.wishlist || state.layer !== "none") ? "calm" : "full";
+  if (palette === state.basePalette) return;
+  state.basePalette = palette;
+  setBasePalette(state.map, palette);
 }
 
 function showOutline(layerId, dong) {
@@ -1227,7 +1234,6 @@ function renderAll() {
   document.querySelector(".brand").textContent = t("appName");
   document.getElementById("map").setAttribute("aria-label", t("mapLabel"));
   labelSheetHandle();
-  document.getElementById("customers-open").textContent = t("notOnList");
   renderPanelLabels();
   renderTradeMenu();
   renderSheet();
@@ -1237,16 +1243,23 @@ function renderAll() {
   renderCompareButton();
 }
 
-// The top bar's trade menu (top bar design 5.2): the button names the chosen trade, or asks for one on a lime fill
-// (not while the customer map is on, which its own button marks); the menu lists 전체 업종 and every trade by group
+// The top bar's trade menu (top bar design 5.2): the button names the chosen trade or the customer map, or asks for a
+// trade on a lime fill; the menu lists 전체 업종, every trade by group and, at its bottom right, the customer map (D135).
+// With a choice made, a × beside the button starts over (D136).
 function renderTradeMenu() {
   const button = document.getElementById("trade-menu-button");
   const list = document.getElementById("trade-menu-list");
-  button.classList.toggle("chosen", Boolean(state.trade));
-  button.classList.toggle("empty", !state.trade && !state.customers);
+  const customersOn = Boolean(state.customers);
+  button.classList.toggle("chosen", Boolean(state.trade) || customersOn);
+  button.classList.toggle("empty", !state.trade && !customersOn);
   button.innerHTML = state.trade
     ? `${tradeIcon(state.trade)}<span class="trade-name">${escapeHtml(tradeName(state.trade))}</span>${CHEVRON_ICON}`
+    : customersOn ? `<span class="trade-name">${t("notOnList")}</span>${CHEVRON_ICON}`
     : `<span>${t("pickTrade")}</span>${CHEVRON_ICON}`;
+  const clear = document.getElementById("trade-clear");
+  clear.hidden = !state.trade && !customersOn;
+  clear.setAttribute("aria-label", t("startOver"));
+  clear.title = t("startOver");
   const current = state.customers ? null : state.trade;   // "" (전체 업종) when there is no trade and no customer map
   const item = (trade, label) => `<button type="button" role="menuitemradio" class="menu-item trade-item${trade === current ? " on" : ""}"
       data-trade="${escapeHtml(trade)}" aria-checked="${trade === current}">${label}</button>`;
@@ -1258,7 +1271,9 @@ function renderTradeMenu() {
     return `<div class="trade-group" role="group" aria-label="${escapeHtml(title)}">
       <p class="menu-group-title">${escapeHtml(title)}</p>${items.join("")}</div>`;
   });
-  list.innerHTML = `${item("", t("allTrades"))}<div class="trade-groups">${groups.join("")}</div>`;
+  list.innerHTML = `${item("", t("allTrades"))}<div class="trade-groups">${groups.join("")}</div>
+    <div class="trade-menu-foot"><button type="button" role="menuitemradio" id="customers-open"
+      class="menu-item customers-open${customersOn ? " on" : ""}" aria-checked="${customersOn}">${t("notOnList")}</button></div>`;
   for (const choice of list.querySelectorAll("[data-trade]")) {
     choice.addEventListener("click", () => {
       closeMenu(list);
@@ -1266,10 +1281,23 @@ function renderTradeMenu() {
       chooseTrade(choice.dataset.trade);
     });
   }
+  document.getElementById("customers-open").addEventListener("click", () => {
+    closeMenu(list);
+    if (!state.customers) openCustomers();
+  });
   button.disabled = false;   // the menu works from its first drawing, once the map is ready
-  const customers = document.getElementById("customers-open");
-  customers.classList.toggle("on", Boolean(state.customers));
-  customers.setAttribute("aria-pressed", String(Boolean(state.customers)));
+}
+
+// The ×: every choice goes (trade, customer map, area, wishlist, simulation, extra shop kinds), back to the start map (D136)
+function startOver() {
+  closeWishlist();
+  state.selected = null;
+  showOutline("dong-selected", null);
+  state.extraKinds = [];
+  chooseTrade("", false);   // also ends a simulation and the customer map, clears the map view and redraws the pins
+  renderAll();
+  fitSeoul();
+  document.getElementById("trade-menu-button").focus();   // the × itself is gone
 }
 
 // keepScroll: a choice in a form redraws the panel without jumping back to its top, and keeps the focus on its button
@@ -1327,9 +1355,20 @@ function startStepsHtml() {
   return `<ol class="steps start-steps">${steps.join("")}</ol>`;
 }
 
+// The start question's blank is a business type menu of its own (12/2 note, D129)
+function startTradeSelect() {
+  const trades = Object.keys(state.meta.trade_subtypes);
+  const groups = TRADE_GROUPS.map((key) => {
+    const options = trades.filter((trade) => state.meta.trade_groups[trade] === key)
+      .map((trade) => `<option value="${escapeHtml(trade)}">${escapeHtml(tradeName(trade))}</option>`);
+    return `<optgroup label="${escapeHtml(t("menuGroups")[key])}">${options.join("")}</optgroup>`;
+  });
+  return `<select id="start-trade" class="start-trade" aria-label="${escapeHtml(t("pickTrade"))}">
+    <option value="" selected disabled>${escapeHtml(t("startBlank"))}</option>${groups.join("")}</select>`;
+}
+
 function startView() {
-  return `<p class="eyebrow">${t("startTitle")}</p>
-    <h2 class="sheet-title">${t("startFinding", state.overview.gapDongs, state.data.dongs.length)}</h2>
+  return `<h2 class="sheet-title start-question">${t("startQuestion", startTradeSelect())}</h2>
     <p class="sheet-lead">${t("startLead")}</p>
     ${startStepsHtml()}
     <div class="actions"><button type="button" class="primary-button" id="start-tour">${t("startTour")}</button></div>
@@ -1439,8 +1478,7 @@ function leadList() {
     const ratio = dong.trades[candidate.trade].sales_per_shop / state.medians[candidate.trade].sales;
     return `<button type="button" class="place-card lead" data-rank="${pinRank(rank.get(dong.code))}" data-lead-trade="${escapeHtml(candidate.trade)}" data-code="${dong.code}">
       <span class="place-name"><span class="trade-tag">${escapeHtml(tradeName(candidate.trade))}</span>${escapeHtml(placeName(dong))} <span class="place-gu">${escapeHtml(guName(dong))}</span></span>
-      <span class="place-line">${t("leadLine", fewer, ratio.toFixed(1))}</span>
-      ${signalBadgeHtml(dong.trades[candidate.trade].signal)}</button>`;
+      <span class="place-line">${t("leadLine", fewer, ratio.toFixed(1))}</span></button>`;
   });
   const toggle = leads.length > LEADS_SHOWN
     ? `<button type="button" class="text-button" id="toggle-leads">${state.allLeads ? t("showFewerLeads") : t("showAllLeads", leads.length)}</button>` : "";
@@ -1741,10 +1779,7 @@ function tradeView() {
   const cards = candidates.map(({ dong, candidate }) => `
     <button type="button" class="place-card" data-code="${dong.code}">
       <span class="place-name">${escapeHtml(placeName(dong))} <span class="place-gu">${escapeHtml(guName(dong))}</span></span>
-      <span class="place-line">${t("candidateLine", name, candidate.actual, Math.round(candidate.expected))}</span>
-      <span class="place-verdict">${t("fewerVerdict", Math.max(1, Math.round(candidate.expected - candidate.actual)))}</span>
-      ${signalBadgeHtml(dong.trades[state.trade].signal)}
-      ${candidate.sales_per_shop === "high" ? `<span class="badge">★ ${t("strongBadge")}</span>` : ""}
+      <span class="place-line">${t("knShopsSentence", name, candidate.actual, Math.round(candidate.expected))}</span>
     </button>`);
   const { sales: salesMedian, close: closeMedian } = state.medians[state.trade];
   return `<h2 class="sheet-title">${t("tradeTitle", name, candidates.length)}</h2>
@@ -1946,18 +1981,13 @@ function verdictHeadline(dong) {
 }
 
 function tradeVerdict(dong) {
-  const values = dong.trades[state.trade] ?? {};
   const candidate = dong.trade_candidates.find((c) => c.trade === state.trade);
   const { headline, reason } = verdictHeadline(dong);
-  const tags = [
-    candidate ? statusChip("good", t("candidateTag")) : "",
-    candidate?.sales_per_shop === "high" ? `<span class="badge">★ ${t("strongBadge")}</span>` : "",
-  ].filter(Boolean).join(" ");
+  const tags = candidate ? statusChip("good", t("candidateTag")) : "";   // no ★ chip and no signal (12/2 note, D132)
   return `<section class="verdict">
       <h3 class="verdict-headline">${headline}</h3>
       ${reason ? `<p class="verdict-reason">${reason}</p>` : ""}
       ${tags ? `<p class="box-tag">${tags}</p>` : ""}
-      ${values.signal ? signalDetails(values.signal) : ""}
     </section>`;
 }
 
@@ -2093,8 +2123,8 @@ function timeCard(values, name, night) {
   const busiest = shares.indexOf(Math.max(...shares)), band = t("timeBands")[busiest];
   return card({
     key: "time", label: t("knTime"), compare,
-    sentence: night ? t("knTimeEvening", name, Math.round(eveningShare(shares) * 100), band)
-      : t("knTimeSentence", name, band, Math.round(shares[busiest] * 100)),
+    sentence: night ? t("knTimeEvening", name, t("wonOf10k", eveningShare(shares) * 100), band)
+      : t("knTimeSentence", name, band, t("wonOf10k", shares[busiest] * 100)),
     graph: timeStrip(shares, { night }), more: shareList(shares, t("timeBands")),
   });
 }
@@ -2154,7 +2184,7 @@ function rentCard(dong) {
   });
 }
 
-// Where the area's money goes (D120): out of every 100원 spent here, how much each kind takes, against Seoul's
+// Where the area's money goes (D120): out of every 1만 원 spent here (D131), how much each kind takes, against Seoul's
 // ordinary area. The highlighted kind is the one the trade sells into, else the one the sentence names.
 function spendingFinding(spending, usual) {
   const byShare = [...SPENDING_KINDS].sort((a, b) => spending[b] - spending[a]);
@@ -2166,7 +2196,7 @@ function spendingFinding(spending, usual) {
 }
 
 function spendingCard(dong, trade) {
-  const spending = dong.spending, usual = state.spendingUsual, kinds = t("spendingKinds"), won = (share) => t("wonOf100", share);
+  const spending = dong.spending, usual = state.spendingUsual, kinds = t("spendingKinds"), won = (share) => t("wonOf10k", share);
   const finding = spendingFinding(spending, usual), name = (kind) => kinds[kind];
   const sentence = {
     oneKind: () => t("knSpendingOneKind", name(finding.kind), won(spending[finding.kind])),
@@ -2340,34 +2370,6 @@ function trendSentence(values) {
   const sales = values.sales_change === null || values.sales_change === undefined ? ""
     : t("salesChange", signed(Math.round(values.sales_change)), Math.abs(values.sales_change) > BIG_SALES_CHANGE);
   return `<p class="sentence">${t("shopsChange", before, values.shops ?? 0, signed(values.shops_change))}${sales}</p>`;
-}
-
-// Three rising bars like a phone's signal, the first 3 / 2 / 1 filled. Drawn, not the signal emoji: no emoji in the build.
-function signalBars(level) {
-  const filled = { strong: 3, medium: 2, weak: 1 }[level];
-  const bars = [4, 8, 12].map((height, i) =>
-    `<rect x="${i * 5}" y="${12 - height}" width="4" height="${height}" rx="1" fill="${i < filled ? COLORS.ink : COLORS.storeMuted}"/>`);
-  return `<svg class="signal-bars" width="14" height="12" viewBox="0 0 14 12" aria-hidden="true">${bars.join("")}</svg>`;
-}
-
-// The 신호 세기 badge; opening it lists the three checks in plain words. Each sentence says pass or fail itself,
-// so the ✓/✗ marks are hidden from screen readers.
-function signalDetails(checks) {
-  const level = signalLevel(checks);
-  const items = checks.map((passed, i) => `<li class="${passed ? "passed" : "failed"}">`
-    + `<span aria-hidden="true">${passed ? "✓" : "✗"}</span> ${t(passed ? "signalChecks" : "signalChecksFailed")[i]}</li>`);
-  return `<details class="signal">
-      <summary>${signalBars(level)}<span>${t("signalBadge", t("signalLevels")[level])}</span></summary>
-      <ul class="signal-checks">${items.join("")}</ul>
-      <p class="fine-print">${t("signalMeaning")}</p>
-    </details>`;
-}
-
-// The small 신호 세기 badge on a 살펴볼 동네 card. A span, not <details>: the card is a button, which cannot hold
-// another control. The card opens the report, where the badge lists its checks.
-function signalBadgeHtml(checks) {
-  const level = signalLevel(checks);
-  return `<span class="signal-badge">${signalBars(level)}${t("signalBadge", t("signalLevels")[level])}</span>`;
 }
 
 // One idea per box: a plain headline first, then a picture with its 읽는 법, the number and short notes
@@ -2698,7 +2700,7 @@ function bindControls() {
   });
   bindMenu(document.getElementById("trade-menu-button"), document.getElementById("trade-menu-list"));
   bindMenu(document.getElementById("layer-toggle"), document.getElementById("layer-menu"));
-  document.getElementById("customers-open").addEventListener("click", () => { if (!state.customers) openCustomers(); });
+  document.getElementById("trade-clear").addEventListener("click", startOver);
   bindSearch();
 }
 
@@ -2719,6 +2721,7 @@ function bindSheet() {
   on("toggle-leads", () => { state.allLeads = !state.allLeads; renderSheet({ keepScroll: true }); });
   for (const button of document.querySelectorAll("#sheet-body .kn-grow")) button.addEventListener("click", () => toggleCard(button));
   on("start-tour", beginTour);
+  document.getElementById("start-trade")?.addEventListener("change", (event) => chooseTrade(event.target.value));
   on("show-overview", () => setLayer("suggested"));
   on("hide-overview", () => setLayer("none"));
   on("open-wishlist", openWishlist);
@@ -2861,7 +2864,7 @@ function wishlistResults() {
 function wishLine(dong) {
   if (!state.trade) return t("crowdShort", formatNumber(dong.kpi.lp_wd_day));
   const values = dong.trades[state.trade] ?? {};
-  return t("candidateLine", tradeName(state.trade), values.shops ?? 0, Math.round(values.expected ?? 0));
+  return t("knShopsSentence", tradeName(state.trade), values.shops ?? 0, values.expected == null ? null : Math.round(values.expected));
 }
 
 // ---------------------------------------------------------------------------
@@ -3196,14 +3199,6 @@ function bindSimulationControls() {
   const on = (selector, handler) => document.getElementById(selector)?.addEventListener("click", handler);
   on("sim-end", () => endSimulation());
   on("sim-end-bottom", () => endSimulation());
-  for (const button of document.querySelectorAll("[data-sim-moment]")) {
-    button.addEventListener("click", () => {
-      state.sim.showAfter = button.dataset.simMoment === "after";
-      drawSimulationMap();
-      restyleAll();
-      renderSheet({ keepScroll: true });
-    });
-  }
   const changeArea = (step) => {
     const [smallest, largest] = AREA_LIMITS_M2;
     state.sim.areaM2 = Math.min(largest, Math.max(smallest, state.sim.areaM2 + step));
@@ -3222,16 +3217,14 @@ function simulationView() {
         <p class="sheet-subtitle">${escapeHtml(dongName)} · ${escapeHtml(gu)}</p></div>
     </div>`;
   if (!result) return `${header}<p class="muted">${t("loadingStores")}</p>`;
-  const moment = `<div class="segmented sim-moment" role="group">
-      <button type="button" data-sim-moment="before" class="${sim.showAfter ? "" : "on"}">${t("simBefore")}</button>
-      <button type="button" data-sim-moment="after" class="${sim.showAfter ? "on" : ""}">${t("simAfter")}</button></div>
-    <p class="chart-caption">${sim.showAfter ? t("simCaptionAfter", name, result.competition.nearbyAfter) : t("simCaptionBefore", name, result.competition.nearbyBefore)}</p>`;
+  // D134 (12/2 note): what changes when the shop opens, in one figure (the old 열기 전 / 연 뒤 switch changed only a caption)
+  const figure = `<p class="sim-figure">${t("simFigure", name, result.competition.nearbyBefore, result.competition.nearbyAfter)}</p>`;
   const parts = ["competition", "sales", "survival", "rent"].map((part) =>
     `<div class="score"><p class="score-label">${t("simParts")[part]}</p><p class="score-figure">${scoreFigure(part, result)}</p>${statusChip(result[part].status)}</div>`);
   return `${header}
     ${referenceNote()}
     <p class="sheet-lead">${t("simHowTo")}</p>
-    ${moment}
+    ${figure}
     <div class="scorecard">${parts.join("")}</div>
     ${simCompetitionSection(result.competition, name)}
     ${simSalesSection(result.sales, name)}

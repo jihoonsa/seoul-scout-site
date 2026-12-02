@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Seoul Scout</title>
-  <meta name="description" content="Find where to open a shop in Seoul: areas worth a look per trade, foot traffic, closures and rent on one map.">
+  <meta name="description" content="Find where to open a shop in Seoul: areas worth a look per business type, foot traffic, closures and rent on one map.">
   <link rel="icon" href="mark.svg" type="image/svg+xml">
   <link rel="preload" href="vendor/pretendard/Pretendard-Regular.subset.woff2" as="font" type="font/woff2" crossorigin>
   <!-- the panel's numbers come from this file: start it while the map library loads -->
@@ -14,8 +14,9 @@
 </head>
 <body>
   <div class="app">
-    <!-- The top bar, across the whole window: brand, search, the trade menu and the customer map, then compare, the
-         map view menu, language and help (top bar design 5.2). Each menu drops down under its button (bar-menu.js). -->
+    <!-- The top bar, across the whole window: brand, search, the business type menu (the customer map at its bottom) with
+         its × to start over, the map view menu, then compare, language and help (top bar design 5.2, 12/2 note D135-D136).
+         Each menu drops down under its button (bar-menu.js). -->
     <header id="top-bar" class="top-bar">
       <div class="brand-mark">
         <img class="mark" src="mark.svg" alt="" width="28" height="28">
@@ -26,14 +27,12 @@
         <input id="search" type="search" autocomplete="off" aria-label="search">
         <ul id="search-results" class="search-results" hidden></ul>
       </div>
-      <div class="bar-item">
+      <div class="bar-item trade-bar-item">
         <button type="button" id="trade-menu-button" class="bar-button trade-menu-button" aria-haspopup="menu"
                 aria-controls="trade-menu-list" disabled></button>
+        <button type="button" id="trade-clear" class="icon-button trade-clear" hidden>×</button>
         <div id="trade-menu-list" class="bar-menu trade-menu" role="menu" hidden></div>
       </div>
-      <button type="button" id="customers-open" class="text-button customers-open" aria-pressed="false"></button>
-      <span class="bar-spacer"></span>
-      <button type="button" id="compare-open" class="compare-open" hidden></button>
       <div class="bar-item">
         <button type="button" id="layer-toggle" class="layer-button" aria-haspopup="menu" aria-controls="layer-menu"></button>
         <!-- The map views; from zoom 14 the shop controls; with an area open below zoom 14, a note to zoom in -->
@@ -43,6 +42,8 @@
           <p id="layer-zoom-note" class="layer-zoom-note" hidden></p>
         </div>
       </div>
+      <span class="bar-spacer"></span>
+      <button type="button" id="compare-open" class="compare-open" hidden></button>
       <button type="button" class="pill-button" id="language">EN</button>
       <button type="button" class="pill-button help-button" id="help">?</button>
     </header>

@@ -1,4 +1,5 @@
-// Seoul Scout base map: OpenStreetMap data (cut by build_basemap.py into data/seoul.pmtiles), drawn in our own calm colors.
+// Seoul Scout base map: OpenStreetMap data (cut by build_basemap.py into data/seoul.pmtiles), in the colours people know
+// from Kakao Map and Naver Map (D137).
 // Only what helps a founder find their way is drawn: water, parks, roads, rail, buildings, stations and a few landmarks.
 // Our own layers go in between (see app.js): neighborhood tints under the roads, outlines and store dots under the labels.
 
@@ -6,15 +7,48 @@ export const TINT_BEFORE = "landcover";        // neighborhood tints sit under p
 export const OUTLINE_BEFORE = "label-water";   // neighborhood outlines sit under every label
 export const DOTS_BEFORE = "stations-dot";     // store dots sit under the station labels
 
-// The ink atlas (D75, design/DESIGN.md): white land on a neutral ground, hatched grey water, dotted parks, no yellow
-// roads. D111: the water is a cool grey, since blue now means the map views' data; its hatch still says "water".
+// The colours that do not change: the ground outside Seoul, the roads below motorways, rail, buildings and labels
 const COLORS = {
-  outside: "#f4f5f3", land: "#ffffff", water: "#e9ebee", waterLine: "#a9b0b8", waterText: "#5b6470", green: "#eef2ec",
-  road: "#ffffff", roadCasing: "#e4e5e1", highway: "#ffffff", highwayCasing: "#cfd1cc", rail: "#c9cbc6",
-  building: "#f1f2ef", buildingLine: "#e3e4e0", text: "#6a6d71", textStrong: "#3a3c3f", halo: "#ffffff",
+  outside: "#f4f5f3", road: "#ffffff", roadCasing: "#e2e0da", rail: "#c9cbc6",
+  building: "#ecebe7", buildingLine: "#dcdad5", text: "#6a6d71", textStrong: "#3a3c3f", halo: "#ffffff",
 };
 export const WATER_HATCH = "water-hatch";
-export const PARK_DOTS = "park-dots";
+
+// D137 (12/2 note, a must): woods and parks green, motorways yellow, rivers blue, homes beige, like Kakao Map and Naver
+// Map. "full" is the plain map and an opened area (D112: no data there). "calm" is under a map view, where blue is the
+// data: the same colours go pale, and water turns grey and hatched again (D111), so blue means only the data.
+export const PALETTES = {
+  full: { land: "#f6f6f3", homes: "#f3ead8", green: "#cde6bd", water: "#a8d3f0", waterPattern: null, waterLine: "#84bce3",
+          stream: "#a8d3f0", waterText: "#2b6a9c", highway: "#ffd45c", highwayCasing: "#e3ad2b" },
+  calm: { land: "#ffffff", homes: "#f8f4ec", green: "#e7f2df", water: "#e9ebee", waterPattern: WATER_HATCH, waterLine: "#a9b0b8",
+          stream: "#e9ebee", waterText: "#5b6470", highway: "#fff0c2", highwayCasing: "#ead9a8" },
+};
+// Which paint of which layer takes which palette colour
+const PALETTE_PAINT = {
+  earth: { "fill-color": "land" }, "landuse-residential": { "fill-color": "homes" },
+  landcover: { "fill-color": "green" }, "landuse-green": { "fill-color": "green" },
+  water: { "fill-color": "water", "fill-pattern": "waterPattern" }, "water-edge": { "line-color": "waterLine" },
+  "water-line": { "line-color": "stream" }, "label-water": { "text-color": "waterText", "text-halo-color": "water" },
+  "label-water-line": { "text-color": "waterText", "text-halo-color": "water" },
+  "roads-highway": { "line-color": "highway" }, "roads-highway-casing": { "line-color": "highwayCasing" },
+};
+
+// Switches the drawn map to a palette ("full" or "calm")
+export function setBasePalette(map, name) {
+  for (const [layer, paints] of Object.entries(PALETTE_PAINT)) {
+    for (const [property, key] of Object.entries(paints)) map.setPaintProperty(layer, property, PALETTES[name][key]);
+  }
+}
+
+// The style's layers start in the full palette
+function withPalette(layers, name) {
+  for (const layer of layers) {
+    for (const [property, key] of Object.entries(PALETTE_PAINT[layer.id] ?? {})) {
+      if (PALETTES[name][key] !== null) layer.paint = { ...layer.paint, [property]: PALETTES[name][key] };
+    }
+  }
+  return layers;
+}
 
 // The water's fine horizontal hatch, drawn once into an image the map repeats (2x for sharp screens)
 export function waterHatchImage() {
@@ -26,18 +60,11 @@ export function waterHatchImage() {
   return { width: size, height: size, data };
 }
 
-// Parks and woods: fine gray-green dots on a pale ground, so they read as green space and never as a tint (D94)
-export function parkDotsImage() {
-  const size = 10, data = new Uint8Array(size * size * 4);
-  for (let i = 0; i < size * size; i++) data.set([0xee, 0xf2, 0xec, 255], i * 4);
-  for (const [x, y] of [[2, 2], [3, 2], [2, 3], [3, 3], [7, 7], [8, 7], [7, 8], [8, 8]]) data.set([0xc9, 0xd6, 0xc4, 255], (y * size + x) * 4);
-  return { width: size, height: size, data };
-}
-// D84.1: what a place looks like, in muted neutrals under every tint (not zoning, no beige, and not the service green).
-// D94: parks and woods (dotted gray-green) and water (hatched grey, D111) are drawn over the tints, as places with no shops.
+// D84.1: what a place looks like under every tint; homes are beige since D137 (the palette above).
+// D94: parks and woods and water are drawn over the tints, as places with no shops.
 // OpenStreetMap in Seoul marks homes well (most apartment blocks), shops and factories only in part.
 const LAND_USE = [
-  { kinds: ["residential"], color: "#f1f2ef" },                         // apartment blocks and houses
+  { kinds: ["residential"], color: PALETTES.full.homes },               // apartment blocks and houses
   { kinds: ["commercial", "retail"], color: "#e7e8ee" },                // shopping streets and offices
   { kinds: ["industrial", "railway"], color: "#e1e2df" },               // factories, depots and rail yards
 ];
@@ -82,22 +109,22 @@ export function baseStyle(language, basemapUrl) {
     sources: {
       basemap: { type: "vector", url: basemapUrl, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://protomaps.com">Protomaps</a>' },
     },
-    layers: [
+    layers: withPalette([
       { id: "background", type: "background", paint: { "background-color": COLORS.outside } },
-      { id: "earth", type: "fill", source: "basemap", "source-layer": "earth", paint: { "fill-color": COLORS.land } },
+      { id: "earth", type: "fill", source: "basemap", "source-layer": "earth", paint: {} },
       ...LAND_USE.map(({ kinds, color }) => ({ id: `landuse-${kinds[0]}`, type: "fill", source: "basemap", "source-layer": "landuse",
         minzoom: 11, filter: ["in", ["get", "kind"], ["literal", kinds]], paint: { "fill-color": color } })),
       { id: "landcover", type: "fill", source: "basemap", "source-layer": "landcover", maxzoom: 8,
-        filter: ["in", ["get", "kind"], ["literal", ["forest", "grassland", "scrub"]]], paint: { "fill-color": COLORS.green, "fill-opacity": 0.5 } },
+        filter: ["in", ["get", "kind"], ["literal", ["forest", "grassland", "scrub"]]], paint: {} },
       { id: "landuse-green", type: "fill", source: "basemap", "source-layer": "landuse",
-        filter: ["in", ["get", "kind"], ["literal", GREEN_KINDS]], paint: { "fill-pattern": PARK_DOTS } },
+        filter: ["in", ["get", "kind"], ["literal", GREEN_KINDS]], paint: {} },
       { id: "water", type: "fill", source: "basemap", "source-layer": "water",
-        filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-pattern": WATER_HATCH } },
+        filter: ["==", ["geometry-type"], "Polygon"], paint: {} },
       { id: "water-edge", type: "line", source: "basemap", "source-layer": "water",
-        filter: ["==", ["geometry-type"], "Polygon"], paint: { "line-color": COLORS.waterLine, "line-width": 0.7 } },
+        filter: ["==", ["geometry-type"], "Polygon"], paint: { "line-width": 0.7 } },
       { id: "water-line", type: "line", source: "basemap", "source-layer": "water", minzoom: 12,
         filter: ["all", ["==", ["geometry-type"], "LineString"], ["in", ["get", "kind"], ["literal", ["river", "stream", "canal"]]]],
-        paint: { "line-color": COLORS.water, "line-width": width([12, 0.8, 18, 6]) } },
+        paint: { "line-width": width([12, 0.8, 18, 6]) } },
 
       { id: "roads-path", type: "line", source: "basemap", "source-layer": "roads", minzoom: 15,
         filter: ["all", ["==", ["get", "kind"], "path"], notTunnel],
@@ -124,11 +151,11 @@ export function baseStyle(language, basemapUrl) {
       { id: "roads-highway-casing", type: "line", source: "basemap", "source-layer": "roads", minzoom: 10,
         filter: ["all", ["==", ["get", "kind"], "highway"], notTunnel],
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": COLORS.highwayCasing, "line-width": width([10, 1.6, 19, 34]) } },
+        paint: { "line-width": width([10, 1.6, 19, 34]) } },
       { id: "roads-highway", type: "line", source: "basemap", "source-layer": "roads", minzoom: 6,
         filter: ["all", ["==", ["get", "kind"], "highway"], notTunnel],
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": COLORS.highway, "line-width": width([6, 0.5, 10, 1.1, 19, 30]) } },
+        paint: { "line-width": width([6, 0.5, 10, 1.1, 19, 30]) } },
       { id: "buildings", type: "fill", source: "basemap", "source-layer": "buildings", minzoom: 14,
         paint: { "fill-color": COLORS.building, "fill-outline-color": COLORS.buildingLine,
                  "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 15, 1] } },
@@ -136,12 +163,12 @@ export function baseStyle(language, basemapUrl) {
       { id: "label-water", type: "symbol", source: "basemap", "source-layer": "water", minzoom: 12,
         filter: ["all", ["==", ["geometry-type"], "Polygon"], ["has", "name"]],
         layout: { "text-field": texts["label-water"], "text-font": FONT, "text-size": 12, "text-max-width": 8 },
-        paint: { "text-color": COLORS.waterText, "text-halo-color": COLORS.water, "text-halo-width": 1 } },
+        paint: { "text-halo-width": 1 } },
       { id: "label-water-line", type: "symbol", source: "basemap", "source-layer": "water", minzoom: 11,
         filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "kind"], "river"], ["has", "name"]],
         layout: { "symbol-placement": "line", "text-field": texts["label-water-line"], "text-font": FONT,
                   "text-size": ["interpolate", ["linear"], ["zoom"], 11, 12, 16, 15], "text-letter-spacing": 0.2, "symbol-spacing": 500 },
-        paint: { "text-color": COLORS.waterText, "text-halo-color": COLORS.water, "text-halo-width": 1 } },
+        paint: { "text-halo-width": 1 } },
       { id: "label-roads", type: "symbol", source: "basemap", "source-layer": "roads", minzoom: 14,
         filter: ["all", ["has", "name"], ["any", ["in", ["get", "kind"], ["literal", ["highway", "major_road"]]],
                                           [">=", ["zoom"], 16.5]]],
@@ -166,6 +193,6 @@ export function baseStyle(language, basemapUrl) {
         filter: ["all", ["in", ["get", "kind"], ["literal", LANDMARK_KINDS]], ["has", "name"]],
         layout: { "text-field": texts["label-landmarks"], "text-font": FONT, "text-size": 11, "text-max-width": 7 },
         paint: { "text-color": "#6a6d71", "text-halo-color": COLORS.halo, "text-halo-width": 1.4 } },
-    ],
+    ], "full"),
   };
 }

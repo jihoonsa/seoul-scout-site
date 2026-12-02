@@ -164,18 +164,20 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 }
 .bar-button:hover, .layer-button:hover { background: var(--fill); }
 .bar-button:disabled { cursor: default; }
-.bar-button:empty, .layer-button:empty, .customers-open:empty { visibility: hidden; }   /* before the labels are drawn: no empty boxes, and the bar keeps its places */
+.bar-button:empty, .layer-button:empty { visibility: hidden; }   /* before the labels are drawn: no empty boxes, and the bar keeps its places */
 .bar-button .icon { margin-right: 0; }
-/* The trade menu's button: with no trade, it asks for one on a lime fill (ink on lime, D111); a chosen trade is bold
-   with a lime underline, and the customer map's button is marked the same way (top bar design 5.2) */
+/* The trade menu's button: with no trade, it asks for one on a lime fill (ink on lime, D111); a chosen trade, or the
+   customer map, is bold with a lime underline (top bar design 5.2, D135) */
 .trade-menu-button.empty { background: var(--brand-gradient); border-color: var(--brand-line); }
 .trade-menu-button.empty:hover { background: var(--brand); }
 .trade-menu-button.chosen { font-weight: 800; }
-.customers-open { white-space: nowrap; }
-.customers-open.on { color: var(--text); font-weight: 800; }
-.trade-menu-button.chosen .trade-name, .customers-open.on {
+.trade-menu-button.chosen .trade-name {
   text-decoration: underline var(--brand-line) 3px; text-underline-offset: 6px;
 }
+/* D136: the × beside a chosen trade starts over; bordered like the bar's buttons so it is easy to find */
+.trade-bar-item { display: flex; align-items: center; gap: 4px; }
+.icon-button.trade-clear { width: 36px; height: 36px; border-color: var(--ink); background: var(--paper); font-size: 22px; }
+.icon-button.trade-clear:hover { background: var(--fill); }
 /* The map's count: how many areas we point out for the chosen trade, as a big green figure */
 
 /* ---------- Sheet: one white surface, divided by rules ---------- */
@@ -185,6 +187,13 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 }
 .sheet-handle { display: none; }
 .sheet-title { margin: 0; font: 700 var(--text-xl)/1.2 var(--serif); letter-spacing: -0.01em; }
+/* D129: the start question's blank, a business type menu on the lime fill of the top bar's empty menu button */
+.start-question { line-height: 1.5; }
+.start-trade {
+  field-sizing: content; max-width: 100%; padding: 0 6px; border: 1px solid var(--brand-line); border-radius: 6px;
+  background: var(--brand-gradient); color: var(--ink); font: inherit; cursor: pointer;
+}
+.start-trade:hover { background: var(--brand); }
 .sheet-subtitle { margin: 4px 0 0; font-size: var(--text-sm); color: var(--secondary); }
 .data-line { margin: 6px 0 0; font-size: var(--text-xs); color: var(--secondary); line-height: 1.45; }   /* D95: replaces the reference box */
 .sheet-header { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
@@ -351,15 +360,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .icon-part { display: inline-flex; flex: none; overflow: hidden; }
 .icon-row-text { font-weight: 600; text-align: right; white-space: nowrap; }
 .icon-scale { grid-column: 1 / -1; margin: 0; font-size: var(--text-xs); color: var(--secondary); }
-.signal { margin: 0 0 8px; font-size: var(--text-xs); }
-.signal summary { cursor: pointer; font-weight: 600; color: var(--text); }
-.signal-bars { margin: 0 6px 0 2px; vertical-align: -1px; }
-.signal-checks { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; font-size: var(--text-sm); }
-.signal-checks li > span { font-weight: 700; }
-.signal-checks li.passed > span { color: var(--good-text); }
-.signal-checks li.failed > span { color: var(--neutral-text); }
-.signal .fine-print { margin-top: 6px; }
-.signal-badge { justify-self: start; font-size: var(--text-xs); font-weight: 600; color: var(--text); white-space: nowrap; }
 /* 읽는 법 under a chart (spec 5.7): a small ? that opens one or two sentences and a worked example */
 .chart-hint { margin: 6px 0 0; font-size: var(--text-sm); }
 .chart-hint summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; color: var(--secondary); font-weight: 600; }
@@ -425,6 +425,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .layer-menu .extra-results { position: static; margin-top: 4px; box-shadow: none; }
 .trade-groups { display: grid; grid-template-columns: repeat(3, max-content); gap: 4px 16px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--separator); }
 .trade-group { display: grid; align-content: start; }
+/* D135: 목록에 없는 가게 at the menu's bottom right, under a rule */
+.trade-menu-foot { display: flex; justify-content: flex-end; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--separator); }
+.customers-open { color: var(--accent); font-weight: 600; white-space: nowrap; }
 .menu-group-title { margin: 4px 10px 4px; font-size: var(--text-xs); font-weight: 600; color: var(--secondary); }
 .trade-item { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .trade-item .icon { margin-right: 0; }
@@ -750,7 +753,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .sentence.small { font-size: var(--text-sm); }
 
 /* ---------- Simulation ---------- */
-.sim-moment { margin: 4px 0 6px; }
+.sim-figure { margin: 8px 0 14px; font-size: var(--text-md); line-height: 1.4; }   /* D134: before → after, big */
+.sim-figure b { display: block; font-size: 30px; font-weight: 800; letter-spacing: -0.03em; }
+.sim-figure-note { font-size: var(--text-sm); color: var(--secondary); }
 /* one ruled grid like the report's cells: the 1 px gaps show the ink behind them as rules */
 .scorecard {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin: 12px 0 4px; background: var(--ink);
@@ -843,7 +848,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
   }
   .top-bar .search-box { flex: 0 1 240px; min-width: 120px; }
   .bar-spacer { flex: 1 1 0; min-width: 0; }
-  .top-bar .customers-open { flex: none; }
   .top-bar .pill-button { flex: none; min-height: 36px; padding: 5px 8px; }
   .bar-menu { max-height: calc(100dvh - var(--bar-height) - 24px); }
   .map { top: var(--bar-height); right: var(--map-right); }
@@ -982,12 +986,12 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .key-numbers { margin: 18px 0 8px; }
 .kn-grid { display: flex; flex-wrap: wrap; gap: 8px; }   /* rows, not a grid: a card left alone on its row widens to fill it */
 .kn {
-  flex: 1 1 150px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0;
+  flex: 1 1 150px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0;   /* 12/2 note: more room (D133) */
   padding: 12px 12px 14px; border: 1px solid var(--separator); border-radius: var(--radius); background: var(--paper);
 }
 .kn-label { margin: 0; font-size: var(--text-xs); font-weight: 600; color: var(--secondary); line-height: 1.35; }
 .kn-value { margin: 0; font-size: 24px; font-weight: 800; line-height: 1.15; letter-spacing: -0.03em; color: var(--text); }
-.kn-compare { margin: 0; font-size: var(--text-xs); color: var(--secondary); line-height: 1.4; }
+.kn-compare { margin: 0; font-size: var(--text-xs); color: var(--secondary); line-height: 1.5; }
 .kn .status { margin-top: 4px; }
 .kn-main { flex-basis: 100%; border-color: var(--ink); }   /* the report's main number spans the row (spec 5.4) */
 .kn-main .kn-value { font-size: 34px; }
@@ -1008,7 +1012,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 /* D114 (team note): a card's label and + button, its sentence, a small picture, the comparison. The + button grows the
    card to the panel's full width and its picture twice as tall (--grow), pushing the cards below it down. */
 .kn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; align-self: stretch; }
-.kn-sentence { margin: 2px 0 0; font-size: var(--text-sm); line-height: 1.45; color: var(--text); }
+.kn-sentence { margin: 2px 0 0; font-size: var(--text-sm); line-height: 1.6; color: var(--text); }
 .kn-sentence b { font-weight: 800; }
 .kn-main .kn-sentence { font-size: var(--text-md); }
 .kn-main .kn-sentence b { font-size: 1.5em; letter-spacing: -0.02em; line-height: 1.1; }
@@ -1023,7 +1027,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .kn-graph { --grow: 1; align-self: stretch; margin: 6px 0 2px; }
 .kn.grown .kn-graph { --grow: 2; }
 .kn:not(.grown) .kn-more { display: none; }
-.kn-more { align-self: stretch; font-size: var(--text-xs); color: var(--secondary); line-height: 1.45; }
+.kn-more { align-self: stretch; font-size: var(--text-xs); color: var(--secondary); line-height: 1.55; }
 .kn-more p { margin: 4px 0 0; }
 /* the pictures: two bars (here in ink, the usual hatched), ten houses, one line of the day, a pie */
 .pair-bars { display: grid; gap: calc(4px * var(--grow)); }
@@ -1090,7 +1094,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .start-more { margin-top: 18px; }
 
 /* The trade list: the shortfall in words under the counts */
-.place-verdict { font-size: var(--text-sm); font-weight: 700; color: var(--brand-text); }
 
 /* Shop type chips: the type's map icon in its colour */
 .group-chip { display: inline-flex; align-items: center; gap: 5px; padding-left: 4px; }
