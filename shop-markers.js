@@ -49,7 +49,7 @@ export function kindIconKey(subtype, meta) {
   return trade ?? meta.groups[meta.subtype_groups[subtype]].key;
 }
 
-// Every marker as a map image: 12 trade and 8 group icons, red and white, plus the 8 group discs in their colours
+// Every marker as a map image: every trade's and the 8 groups' icons, red and white, plus the 8 group discs in their colours
 export async function addMarkerImages(map) {
   const wanted = [
     ...ICON_KEYS.flatMap((key) => Object.keys(STYLES).map((style) => [style, key])),

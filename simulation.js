@@ -16,6 +16,7 @@ const RENT_SHARE_HEAVY = 0.2;
 export const TYPICAL_AREA_M2 = {
   카페: 50, 제과점: 50, 한식음식점: 66, 분식: 33, 치킨: 50, "호프·주점": 83,
   편의점: 66, 미용실: 50, 네일숍: 33, 피부관리실: 50, 세탁소: 33, 교습학원: 100,
+  중식음식점: 66, 일식음식점: 66, 양식음식점: 66, 패스트푸드점: 50, "독서실·스터디카페": 100,   // D138: borrowed from 한식음식점, the fallback, 교습학원
 };
 
 // The gap score is (log(1 + shops) − log(1 + expected)) ÷ spread, and the spread is the same for every neighborhood of

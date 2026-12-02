@@ -1,8 +1,8 @@
 // All words on screen, in Korean and English. Neighborhood and store names stay Korean in both languages.
 
-// An English trade name inside a sentence: "café shops", but "Korean restaurant" keeps its capital
+// An English trade name inside a sentence: "café shops", but "Korean restaurant" and the other cuisines keep their capital
 function inSentence(trade) {
-  return trade.startsWith("Korean") ? trade : `${trade.charAt(0).toLowerCase()}${trade.slice(1)}`;
+  return /^(Korean|Chinese|Japanese|Western) /.test(trade) ? trade : `${trade.charAt(0).toLowerCase()}${trade.slice(1)}`;
 }
 
 // Korean subject particle: 카페가, 편의점이 (이 after a final consonant)
@@ -79,7 +79,7 @@ const TEXT = {
     tradeBarsTitle: (trade, n) => `살펴볼 동네가 가장 많은 업종: ${trade} ${n}곳`,
     tradeBarsNote: "막대를 누르면 그 업종의 살펴볼 동네를 보여 드려요. ★ 짙은 부분은 기존 가게 매출도 높은 곳이에요.",
     tradeBarTitle: (trade, total, strong) => `${trade}: 살펴볼 동네 ${total}곳, 그중 ★ ${strong}곳`,
-    patternShort: { room: "적을수록 매출 높음", elsewhere: "손님이 번화가로", unclear: "관계 불분명" },
+    patternShort: { room: "적을수록 매출 높음", elsewhere: "손님이 번화가로", unclear: "관계 불분명", untested: "매출 자료 없음" },
     leadsTitle: (n) => `기존 가게 매출도 높은 동네 ${n}곳 ★`,
     leadLine: (fewer, ratio) => `사람 수에 비해 약 ${fewer}곳 적음 · 가게당 매출 서울 보통 가게의 ${ratio}배`,
     showAllLeads: (n) => `${n}건 모두 보기`,   // leads are trade cases (건): an area can hold two
@@ -144,6 +144,7 @@ const TEXT = {
       room: "이 업종은 가게가 적은 동네일수록 기존 가게의 매출이 높았어요. 가게가 적은 곳에 손님이 남아 있을 수 있다는 신호지만, 보장은 아니에요.",
       elsewhere: "이 업종은 가게가 적은 동네일수록 기존 가게의 매출도 낮았어요. 손님이 번화가로 나가는 경우가 많으니 신중하게 보세요.",
       unclear: "이 업종은 가게 수와 가게당 매출 사이에 뚜렷한 관계가 없어요. 동네별 가게당 매출을 함께 보세요.",
+      untested: "이 업종은 서울시 상권분석서비스에 매출 자료가 없어서, 가게 수와 가게당 매출의 관계를 확인할 수 없었어요.",
     },
     strongBadge: "기존 가게 매출 높음",
     noCandidates: "지금 기준에 맞는 살펴볼 동네가 없어요.",
@@ -207,6 +208,7 @@ const TEXT = {
       room: (trade) => `서울에서는 ${trade} 가게가 적은 동네가 가게 1곳당 실제로 더 많이 팔았어요. 평균일 뿐, 이 거리에 대한 약속은 아니에요.`,
       elsewhere: (trade) => `서울에서는 ${trade} 가게가 적은 동네가 보통 가게 1곳당 매출도 적어요. 가게가 적다고 손님이 기다린다는 증거는 아니에요.`,
       unclear: (trade) => `서울에서는 ${trade} 가게가 적은 동네가 가게 1곳당 더 팔지도 덜 팔지도 뚜렷하지 않아요. 가게가 적다고 손님이 기다린다는 증거는 아니에요.`,
+      untested: (trade) => `서울에는 ${trade} 가게의 매출 자료가 없어서, 가게가 적은 동네가 더 파는지 알 수 없어요. 가게가 적다고 손님이 기다린다는 증거는 아니에요.`,
     },
     simEyebrow: "시뮬레이션",
     simTitle: (trade) => `${trade} 열어보기`,
@@ -240,6 +242,8 @@ const TEXT = {
     gapMeterLabel: (before, after) => `사람 수로 본 보통 대비 점수 ${before}에서 ${after}로`,
     simSalesTitle: (amount) => `예상 매출 (카드 매출): 석 달에 약 ${amount}`,
     simSalesFromSeoul: "이 동네엔 이 업종 매출 자료가 없어 서울 보통 가게 매출로 대신했어요.",
+    simSalesNoneTitle: "예상 매출: 자료가 없어 계산하지 않았어요",
+    simSalesNone: "서울 어디에도 이 업종의 매출 자료가 없어서 예상 매출을 내지 않았어요.",
     simSalesRange: (low, high) => `석 달에 ${low} ~ ${high}`,
     simSalesLikely: (amount, vs) => `가장 그럴듯한 값: 석 달에 약 ${amount} · ${vs}`,
     simSalesExplain: "낮은 쪽은 새 손님 없이 지금 매출을 한 곳 더 나눠 갖는 경우, 높은 쪽은 지금 가게들 평균만큼 파는 경우예요.",
@@ -690,7 +694,7 @@ const TEXT = {
     tradeBarsTitle: (trade, n) => `${trade} has the most areas worth a look: ${n}`,
     tradeBarsNote: "Tap a bar to see that business type's areas worth a look. The darker ★ part: existing shops also sell well.",
     tradeBarTitle: (trade, total, strong) => `${trade}: ${total} areas worth a look, ${strong} with ★`,
-    patternShort: { room: "Fewer shops, more sales", elsewhere: "Customers go elsewhere", unclear: "No clear link" },
+    patternShort: { room: "Fewer shops, more sales", elsewhere: "Customers go elsewhere", unclear: "No clear link", untested: "No sales data" },
     leadsTitle: (n) => `${n} areas where the existing shops also sell well ★`,
     leadLine: (fewer, ratio) => `About ${fewer} fewer than usual for its crowd · sales per shop ${ratio}× the usual Seoul shop`,
     showAllLeads: (n) => `Show all ${n}`,
@@ -753,6 +757,7 @@ const TEXT = {
       room: "For this business type, shops in neighborhoods with fewer of them earned more. That hints customers may be left where shops are few, but it is no guarantee.",
       elsewhere: "For this business type, shops in neighborhoods with fewer of them also earned less. Customers tend to go to busier areas, so be careful.",
       unclear: "For this business type, the number of shops and sales per shop show no clear link. Check sales per shop for each area.",
+      untested: "Seoul's commercial district service has no sales figures for this business type, so how shop numbers relate to sales per shop could not be checked.",
     },
     strongBadge: "Existing shops sell well",
     noCandidates: "No neighborhood meets the current rule.",
@@ -814,6 +819,7 @@ const TEXT = {
       room: (trade) => `In Seoul, areas with fewer ${inSentence(trade)} shops did sell more per shop. That is an average, not a promise for this street.`,
       elsewhere: (trade) => `In Seoul, areas with fewer ${inSentence(trade)} shops usually also sell less per shop, so a gap is not proof that customers are waiting.`,
       unclear: (trade) => `In Seoul, areas with fewer ${inSentence(trade)} shops do not clearly sell more or less per shop, so a gap is not proof that customers are waiting.`,
+      untested: (trade) => `There are no sales figures for ${inSentence(trade)} shops in Seoul, so whether areas with fewer of them sell more is unknown. A gap is not proof that customers are waiting.`,
     },
     simEyebrow: "Simulation",
     simTitle: (trade) => `Opening a ${inSentence(trade)}`,
@@ -847,6 +853,8 @@ const TEXT = {
     gapMeterLabel: (before, after) => `Score vs the usual for its crowd from ${before} to ${after}`,
     simSalesTitle: (amount) => `Expected sales (card sales): about ${amount} over 3 months`,
     simSalesFromSeoul: "No sales data for this business type here, so the usual Seoul shop's sales are used instead.",
+    simSalesNoneTitle: "Expected sales: not worked out",
+    simSalesNone: "There are no sales figures for this business type anywhere in Seoul, so no sales estimate is shown.",
     simSalesRange: (low, high) => `${low} to ${high} over 3 months`,
     simSalesLikely: (amount, vs) => `Most likely: about ${amount} over 3 months · ${vs}`,
     simSalesExplain: "Low end: no new customers come, so today's spending is shared by one more shop. High end: you sell like today's average shop.",

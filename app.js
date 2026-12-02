@@ -1,5 +1,5 @@
 // Seoul Scout: a calm map that answers one founder question at a time.
-//   0. Seoul at a glance: gaps and suggested neighborhoods for all 12 trades (the opening view)
+//   0. Seoul at a glance: gaps and suggested neighborhoods for every trade (the opening view)
 //   1. Which shop do you want to open?  ->  2. Suggested neighborhoods  ->  3. One neighborhood, in plain words
 //   4. "Try opening it here": a what-if for one spot (simulation.js)      Any time: find by wishlist (wishlist.js)
 //   A shop not on the list: the customer map "내 손님 지도" (customers.js)
@@ -1413,7 +1413,8 @@ function overviewView() {
 // The finding the method rests on: in which trades fewer shops went with higher sales per shop
 function insightSentence() {
   const roomTrades = state.data.trade_patterns.filter((p) => p.pattern === "room").map((p) => tradeName(p.trade));
-  return t("homeInsight", Object.keys(state.meta.trade_subtypes).length, roomTrades);
+  const tested = state.data.trade_patterns.filter((p) => p.rho !== null).length;   // 독서실·스터디카페 has no sales to test (D139)
+  return t("homeInsight", tested, roomTrades);
 }
 
 // Gaps -> suggestions -> strongest leads, as three shrinking bars (light blue, blue, then lime for the strongest)
@@ -1463,7 +1464,7 @@ function tradeBars() {
 }
 
 function patternStatus(pattern) {
-  return { room: "good", elsewhere: "risk", unclear: "neutral" }[pattern];
+  return { room: "good", elsewhere: "risk", unclear: "neutral", untested: "neutral" }[pattern];
 }
 
 // The 18 strongest leads (gap + existing shops sell well), numbered by their area's pin on the map (round 5: the list
@@ -2005,6 +2006,7 @@ const CARD_ORDER = {
 const SPENDING_KINDS = ["groceries", "clothing", "household", "medical", "transport", "education", "nightlife", "leisure", "other", "eating_out"];
 const TRADE_SPENDING = {
   카페: "eating_out", 제과점: "eating_out", 한식음식점: "eating_out", 분식: "eating_out", 치킨: "eating_out", "호프·주점": "eating_out",
+  중식음식점: "eating_out", 일식음식점: "eating_out", 양식음식점: "eating_out", 패스트푸드점: "eating_out",
   교습학원: "education",
 };
 const SPENDING_ONE_KIND = 80;     // one kind takes this share or more of the area's money
@@ -3281,6 +3283,12 @@ function gapMeter(gap) {
 function simSalesSection(sales, name) {
   const pattern = state.data.trade_patterns.find((p) => p.trade === state.trade).pattern;
   const seoul = state.medians[state.trade].sales;
+  if (seoul === null) {   // no sales row anywhere in Seoul (독서실·스터디카페, D138): no estimate, and no bar to draw
+    return `<section class="box">
+      <h3 class="box-headline">${t("simSalesNoneTitle")}</h3>
+      <p class="sentence muted">${t("simSalesNone")}</p>
+    </section>`;
+  }
   return `<section class="box">
       <h3 class="box-headline">${t("simSalesTitle", formatWon(sales.likely))}</h3>
       ${sales.fromSeoul ? `<p class="sentence">${t("simSalesFromSeoul")}</p>` : `<p class="sentence">${t("simSalesRange", formatWon(sales.low), formatWon(sales.high))}</p>`}
