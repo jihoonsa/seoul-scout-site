@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="app">
+  <div class="app" data-view="start">
     <!-- The top bar, across the whole window: brand, search, the business type menu (the customer map at its bottom) with
          its × to start over, the map view menu, then compare, language and help (top bar design 5.2, 12/2 note D135-D136).
          Each menu drops down under its button (bar-menu.js). -->
@@ -35,11 +35,10 @@
       </div>
       <div class="bar-item">
         <button type="button" id="layer-toggle" class="layer-button" aria-haspopup="menu" aria-controls="layer-menu"></button>
-        <!-- The map views; from zoom 14 the shop controls; with an area open below zoom 14, a note to zoom in -->
+        <!-- The map views; from zoom 14 (with an area open, at any zoom) the shop controls -->
         <div id="layer-menu" class="bar-menu layer-menu" hidden>
           <div id="layer-options" class="layer-options" role="menu"></div>
           <div id="dot-filters" class="dot-filters" hidden></div>
-          <p id="layer-zoom-note" class="layer-zoom-note" hidden></p>
         </div>
       </div>
       <span class="bar-spacer"></span>
@@ -48,45 +47,41 @@
       <button type="button" class="pill-button help-button" id="help">?</button>
     </header>
 
-    <div id="map" class="map" aria-label="Map of Seoul"></div>
-    <div id="tooltip" class="tooltip" hidden></div>
-    <div id="store-card" class="store-card" role="dialog" hidden></div>
-
-    <!-- The map's corners: top left the zoom hint and the loading pill; bottom left the shop key, then the time strip -->
-    <div class="map-corner top-left">
-      <div id="zoom-hint" class="hint-pill"></div>
-      <div id="dots-loading" class="hint-pill loading" hidden></div>
-    </div>
-    <div class="map-corner bottom-left">
-      <div id="shop-key" class="card" hidden></div>
-      <div id="time-strip" class="card" hidden></div>
-    </div>
-
-    <!-- Right (bottom on phones): the answer. On desktop it can be resized with the handle and folded (panel.js). -->
-    <div id="panel" class="panel">
-      <div id="panel-handle" class="panel-handle" role="separator" aria-orientation="vertical"
-           aria-valuemin="25" aria-valuemax="70" tabindex="0"></div>
-      <button type="button" id="panel-fold" class="panel-fold" aria-expanded="true"></button>
-      <aside id="sheet" class="card sheet" aria-live="polite">
-        <button type="button" class="sheet-handle" id="sheet-toggle" aria-label="expand"><span></span></button>
-        <!-- The panel's first block, off the map (D127): what the colour shows, how to read it, where the chosen area stands (D95) -->
-        <div id="map-headline" class="map-headline" aria-live="polite" hidden></div>
-        <div id="sheet-body"></div>
-        <p class="sources" id="sources"></p>
-      </aside>
-    </div>
-
-    <!-- Right edge: zoom -->
-    <div class="zoom-controls card">
-      <button type="button" id="zoom-in">+</button>
-      <button type="button" id="zoom-out">−</button>
-      <button type="button" id="seoul-all" class="seoul-all"></button>
+    <!-- The map's stage: the map with everything that floats on it. It fills the window under the bar (the map screen)
+         and moves into a page's #map-band while a page is open (app.js placeStage, D143). Inside a page it sits in
+         #sheet's live region, so it is marked off: its tooltips, pins and loading pill are not read out. -->
+    <div id="map-home" class="map-home">
+      <div id="map-stage" class="map-stage" aria-live="off">
+        <div id="map" class="map" aria-label="Map of Seoul"></div>
+        <div id="tooltip" class="tooltip" hidden></div>
+        <div id="store-card" class="store-card" role="dialog" hidden></div>
+        <!-- Top left the map headline (on a page only: its colour key; on the map screen placeStage moves it to the
+             top of #sheet), the zoom hint and the loading pill; bottom left "for reference only" on the start screen and
+             the shop key -->
+        <div class="map-corner top-left">
+          <div id="map-headline" class="card map-headline" aria-live="polite" hidden></div>
+          <div id="zoom-hint" class="hint-pill"></div>
+          <div id="dots-loading" class="hint-pill loading" hidden></div>
+        </div>
+        <div class="map-corner bottom-left">
+          <p id="reference-corner" class="card reference-corner" hidden></p>
+          <div id="shop-key" class="card" hidden></div>
+        </div>
+        <div id="time-strip" class="card time-pill" hidden></div>
+        <div class="zoom-controls card">
+          <button type="button" id="zoom-in">+</button>
+          <button type="button" id="zoom-out">−</button>
+          <button type="button" id="seoul-all" class="seoul-all"></button>
+        </div>
+      </div>
     </div>
 
-    <dialog id="compare-dialog" class="compare-dialog">
-      <button type="button" class="icon-button dialog-close" id="compare-close" aria-label="close">×</button>
-      <div class="dialog-body"></div>
-    </dialog>
+    <!-- The answer: a floating card on the map screen, or a full page (app.js renderSheet sets .app's data-view).
+         On the map screen its first block is the map headline (D95, D127): what the colour shows and how to read it. -->
+    <aside id="sheet" class="sheet" aria-live="polite">
+      <div id="sheet-body"></div>
+      <p class="sources" id="sources"></p>
+    </aside>
 
     <!-- The first-visit notice and the ? help: one dialog, filled by openHelp() in app.js -->
     <dialog id="help-dialog" class="compare-dialog help-dialog">

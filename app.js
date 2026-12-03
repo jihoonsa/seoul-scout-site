@@ -14,11 +14,11 @@ import {
   SURVIVAL_YEARS, TYPICAL_AREA_M2, WALK_RADIUS_M, circlePolygon, gapSpreadByTrade, simulateOpening,
 } from "./simulation.js";
 import { CRITERIA, findMatches, wishlistReferences } from "./wishlist.js";
-import { initPanel, renderPanelLabels, showPanel } from "./panel.js";
 import { bindMenu, closeMenu, closeOpenMenu } from "./bar-menu.js";
 import { centredBounds, holdCamera } from "./area-hold.js";
 import { tradeIcon } from "./icons.js";
 import { closeTour, showTourStep } from "./tour.js";
+import { lineEnd, placeCards } from "./mini-cards.js";
 import { GROUP_COLORS, addMarkerImages, kindIconKey, markerSvg } from "./shop-markers.js";
 import { MAX_EXTRA_KINDS, kindsFromLink, searchKinds } from "./kind-picker.js";
 import {
@@ -52,7 +52,6 @@ const PAN_LIMITS = [[126.3, 36.75], [127.65, 37.98]];
 const MIN_ZOOM = 9;               // the lowest zoom with no area held (all of Seoul and the land around it)
 const BASEMAP = "data/seoul.pmtiles";
 const KOREAN_FONT = "'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
-const NARROW_WIDTH = 900;        // px: below this the answer panel becomes a bottom sheet (same as style.css)
 const HIT_RADIUS = 8;             // px: how close a pointer must be to pick a store dot
 const SHARED_RANK_PX = 16;        // px: two pin dots closer than this share one rank, "05·06" (declutterPins)
 const SEARCH_RESULTS = { dongs: 5, addresses: 6 };
@@ -68,7 +67,7 @@ const EVENING_HOURS = [19, 23];   // D115: the weekday evening a night trade's p
 const BIG_SALES_CHANGE = 100;     // %: beyond this the source's sales estimate itself moved a lot (D59)
 const EMPTY = { type: "FeatureCollection", features: [] };
 const NO_TINT = { color: "#000000", opacity: 0 };
-const FOCUS_MASK_OPACITY = 0.95;  // D112: while an area is open the rest of the map is covered, all but a faint hint
+const FOCUS_MASK_OPACITY = 0.5;   // D144: while an area is open the rest of the map fades, so next door still shows
 // Two stacked sheets, drawn like the search box's magnifier (index.html): line icons, not text glyphs (round 4)
 const LAYERS_ICON = `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round">`
   + `<path d="M9 2.5 16 6.25 9 10 2 6.25Z"/><path d="M2 9.75 9 13.5l7-3.75"/></svg>`;
@@ -111,7 +110,8 @@ const state = {
   dongIndex: new Map(),         // dong code -> feature id in the "dongs" source
   bboxes: new Map(),            // dong code -> [west, south, east, north]
   fitBoxes: new Map(),          // dong code -> the box an opened area is fitted to, centred on the area (centredBounds)
-  pins: [],                     // neighborhood name pins on the map
+  pins: [],                     // neighborhood name pins on the map (the overview)
+  miniCards: [],                // a business type's mini cards on the map screen: [{ dong, marker }] (drawMiniCards)
   card: null,                   // the building whose card is open
   zoomBand: 0,                  // see zoomBand()
   extraKinds: [],               // "같이 볼 가게": extra SEMAS kinds shown on the map, in the order picked
@@ -131,6 +131,9 @@ const state = {
   customerTable: null,         // the same, once loaded
   hold: null,                  // the open area held in view (holdArea): { code, zoom: its fitted zoom, applied }, else null
   fitOnOpen: true,             // the next area opened is fitted to the map (false: an address search keeps the camera)
+  overviewOpen: false,         // the overview of every trade is open as a page (D143)
+  compareOpen: false,          // the compare page is open (D146); it keeps an open report held behind it
+  backStack: [],               // the pages under the one on show, latest last (pageSnapshot); empty on the map screen
 };
 
 start();
@@ -154,7 +157,7 @@ async function start() {
     // renderAll redraws it once the map is ready, which is when its buttons start to work.
     if (!settings.trade && !settings.dong && settings.mode !== "customers") {
       const sheet = document.getElementById("sheet-body");
-      sheet.innerHTML = homeView();
+      sheet.innerHTML = startView();
       sheet.classList.add("early");               // its buttons are not bound yet: it takes no clicks (style.css)
       sheet.setAttribute("aria-busy", "true");
     }
@@ -175,8 +178,7 @@ async function start() {
     state.dots.setExtraKinds(state.extraKinds);
     if (!customerMode && settings.trade && state.data.trade_patterns.some((p) => p.trade === settings.trade)) chooseTrade(settings.trade, false);
     const linked = state.data.dongs.find((dong) => dong.code === settings.dong);
-    drawPins();                                   // the opening view pins the strongest leads (★)
-    initPanel(updateSheetTall);
+    drawPins();                                   // the opening view pins the strongest leads
     if (customerMode) await openCustomers(settings);
     renderAll();
     fitSeoul({ animate: false });
@@ -315,19 +317,27 @@ function bindMapEvents() {
     if (down) closeCard();
   });
   map.on("moveend", refreshDots);
-  map.on("moveend", declutterPins);   // after a zoom or a pan: overlaps and pins by the panel's edge change
-  map.on("resize", refitHold);   // the map's box follows the window and the panel's width (style.css --map-right)
+  map.on("moveend", declutterPins);   // after a zoom or a pan: overlaps and pins by the map's edge change
+  // the mini cards ride their markers while the map moves and are placed again once it stops, so none jumps mid-drag
+  map.on("moveend", placeMiniCards);
+  map.on("resize", refitHold);   // the map's box follows the window, and the page's band when it moves there (placeStage)
+  map.on("resize", placeMiniCards);
+  // the side card grows ("More", a new headline) and the time pill comes and goes: the mini cards make room again
+  const floatingBoxes = new ResizeObserver(placeMiniCards);
+  for (const id of ["sheet", "time-strip"]) floatingBoxes.observe(document.getElementById(id));
   map.on("zoom", renderZoomButtons);
   map.on("mousemove", handlePointerMove);
-  map.getCanvas().addEventListener("mouseleave", () => { setHovered(null); document.getElementById("tooltip").hidden = true; });
+  map.getCanvas().addEventListener("mouseleave", (event) => {
+    document.getElementById("tooltip").hidden = true;
+    if (!event.relatedTarget?.closest(".mini-card")) setHovered(null);   // a mini card lights its own area (drawMiniCards)
+  });
   map.on("click", handleClick);
 }
 
 // Room left on the map's own box for what floats over it: the zoom hint at the top, the zoom buttons and "서울 전체"
-// on the right, the map's bottom corner boxes (or the phone sheet) at the bottom
+// on the right, the map's bottom corner boxes at the bottom, and the side card on the left (D143)
 function mapPadding() {
-  const wide = window.innerWidth > NARROW_WIDTH;
-  const padding = { top: 40, right: 80, bottom: wide ? 80 : phoneSheetRestHeight() + 24, left: 24 };
+  const padding = { top: 40, right: 80, bottom: 80, left: 24 + sideCardRoom() };
   // Never leave less than 120 px of map: MapLibre refuses to fit into nothing
   const { clientWidth: width, clientHeight: height } = state.map.getContainer();
   const shrink = (a, b, size) => Math.min(1, (size - 120) / (padding[a] + padding[b]));
@@ -335,13 +345,10 @@ function mapPadding() {
   return { top: padding.top * vertical, bottom: padding.bottom * vertical, left: padding.left * horizontal, right: padding.right * horizontal };
 }
 
-// The phone sheet's height once it settles at its stop: it slides between stops, so measuring it mid-slide
-// would fit the map to the wrong strip. The stops match --sheet-stop in style.css; the full stop counts as half.
-const PEEK_HEIGHT = 132, HALF_SHARE = 0.42;
-function phoneSheetRestHeight() {
-  const sheet = document.getElementById("sheet");
-  const peek = sheet.classList.contains("peek") && !sheet.classList.contains("expanded");
-  return Math.min(sheet.scrollHeight, peek ? PEEK_HEIGHT : window.innerHeight * HALF_SHARE);
+// Beside the side card the free map starts at its right edge, so Seoul's fit and its pins are not hidden under it
+function sideCardRoom() {
+  if (document.querySelector(".app").dataset.view !== "side") return 0;
+  return document.getElementById("sheet").getBoundingClientRect().right - state.map.getContainer().getBoundingClientRect().left;
 }
 
 // Moves a point to the middle of the area the cards leave free (an offset does not change the map's padding)
@@ -397,8 +404,9 @@ function liftHold() {
   renderZoomButtons();
 }
 
-// The map's box changed size (the window, a panel drag, a fold): the hold is worked out again for the new box. At the
-// fit the area is fitted again; zoomed in past it, the camera stays and is only pulled inside the new limits.
+// The map's box changed size (the window, or the map moved into a page's band): the hold is worked out again for the
+// new box. At the fit the area is fitted again; zoomed in past it, the camera stays and is only pulled inside the new
+// limits.
 function refitHold() {
   const hold = state.hold;
   if (!hold) return;
@@ -450,7 +458,7 @@ function drawNeighborhoods() {
   map.addLayer({ id: "seoul-border", type: "line", source: "outside-seoul",
     paint: { "line-color": COLORS.ink, "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.2, 14, 2.2] } }, OUTLINE_BEFORE);
 
-  // Suggested neighborhoods (and wishlist matches) get a lime outline; the selected one a dark ink outline
+  // Suggested neighborhoods (and wishlist matches) get a blue outline; the selected one a dark ink outline
   const highlighted = ["boolean", ["feature-state", "highlighted"], false];
   // Close in, the tint thins (half by zoom 14, under a third at street level), so the streets and buildings stay readable
   const tint = ["coalesce", ["feature-state", "opacity"], 0];
@@ -460,7 +468,7 @@ function drawNeighborhoods() {
              "fill-opacity": ["interpolate", ["linear"], ["zoom"], 12, tint, 14, ["*", 0.75, tint], 16, ["*", 0.3, tint]] } },
   TINT_BEFORE);
   map.addLayer({ id: "dong-line", type: "line", source: "dongs",
-    paint: { "line-color": ["case", highlighted, COLORS.brand, COLORS.ink], "line-opacity": ["case", highlighted, 0.9, 0.3],
+    paint: { "line-color": ["case", highlighted, COLORS.map, COLORS.ink], "line-opacity": ["case", highlighted, 0.9, 0.3],
              "line-width": ["interpolate", ["linear"], ["zoom"], 10, ["case", highlighted, 1.4, 0.5], 14, ["case", highlighted, 2.2, 1]] } },
   OUTLINE_BEFORE);
   // The 25 구 borders (scripts/build_gu_borders.py), a darker ink line between the faint neighborhood lines
@@ -510,8 +518,8 @@ function coverBox() {
   return [[west - 1, south - 1], [east + 1, south - 1], [east + 1, north + 1], [west - 1, north + 1], [west - 1, south - 1]];
 }
 
-// D112 (team note): a chosen area shows alone. Everything outside it is covered, its labels, shops and pins too, so
-// these two layers are added last, over every other; the area keeps its ink outline on top of the cover.
+// D112, D144: a chosen area stands out. Everything outside it fades, its labels, shops and colours too, so these two
+// layers are added last, over every other; the area keeps its ink outline on top of the fade.
 function addFocusLayers() {
   const map = state.map;
   map.addSource("focus-mask", { type: "geojson", data: EMPTY });
@@ -538,7 +546,7 @@ function isFocused() {
   return Boolean(state.selected) && !state.sim;
 }
 
-// Called with every panel update: when the open area changes, the cover, the tints, the pins and the map-view menu
+// Called with every panel update: when the open area changes, the fade, the pins, its shops and the shop controls
 // follow. Leaving an area (not into a simulation) brings back the view the map had before it was opened.
 function syncFocus() {
   const map = state.map;
@@ -555,13 +563,17 @@ function syncFocus() {
   if (code === state.focusCode) return;
   const back = !state.selected ? state.focusReturn : null;
   state.focusCode = code;
-  if (code) stopPlaying();   // the pause button hides with the map views, and each step would redraw the report
-  document.getElementById("tooltip").hidden = true;   // a label from the hover before may name a covered area
+  closeCard();   // a building card belongs to the area left: back on the map screen its marker and ring are gone
+  if (code) stopPlaying();   // the area opens still: each step of the hours would redraw its report
+  document.getElementById("tooltip").hidden = true;   // a label from the hover before may name the area now open
   map.getSource("focus-mask").setData(code ? focusMask(state.selected) : EMPTY);
   map.setLayoutProperty("focus-mask", "visibility", code ? "visible" : "none");
   map.setFilter("focus-line", ["==", ["id"], code ? state.dongIndex.get(code) : -1]);
+  state.dots.setFocusArea(code);   // D144: the open area's shops at any zoom
+  if (!map.isMoving()) refreshDots();   // a fit on its way loads the store files where it lands (moveend), not where it starts
   restyleAll();
   drawPins();
+  renderDotControls();   // the zoom hint and the shop controls: an open area's shops show at any zoom
   renderLayerControl();
   if (back) map.easeTo({ ...back, duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 500 });
   if (!state.selected) state.focusReturn = null;
@@ -572,17 +584,18 @@ function placeLabelField() {
   return ["get", getLanguage() === "en" ? "name_en" : "name"];
 }
 
-// Neighborhoods with a name pin, so their plain label is left out
+// Neighborhoods with a name pin or a mini card, so their plain label is left out
 function dongNameFilter() {
-  const pinned = pinnedDongs().map(({ dong }) => dong.code);
+  const carded = miniCardsShown() ? rankedCandidates().map(({ dong }) => dong) : [];
+  const pinned = [...pinnedDongs(), ...carded].map((dong) => dong.code);
   return ["all", ["==", ["get", "kind"], "dong"], ["!", ["in", ["get", "code"], ["literal", pinned]]]];
 }
 
-function isCandidate(dong) {
-  return Boolean(state.trade) && dong.trade_candidates.some((c) => c.trade === state.trade);
+function isCandidate(dong, trade = state.trade) {
+  return Boolean(trade) && dong.trade_candidates.some((c) => c.trade === trade);
 }
 
-// Lime outline: wishlist matches while the wishlist is open, else the suggestions of the chosen trade (or of all trades)
+// Blue outline: wishlist matches while the wishlist is open, else the suggestions of the chosen trade (or of all trades)
 function isHighlighted(dong) {
   if (state.wishlist) return state.wishMatches.has(dong.code);
   if (state.trade) return isCandidate(dong);
@@ -594,7 +607,6 @@ function styleDong(dong) {
 }
 
 function tintOf(dong) {
-  if (isFocused()) return NO_TINT;   // D112: the area alone, its streets plain
   if (state.wishlist) return state.wishMatches.has(dong.code) ? SUGGESTED_STYLE.one : NO_TINT;
   if (state.layer === "suggested") return suggestedTint(dong);
   const layer = LAYERS[state.layer];
@@ -631,7 +643,7 @@ function restyleAll() {
 
 // D137: the base map in its Kakao/Naver colours, paler with grey water while a map view colours the areas blue
 function syncBasePalette() {
-  const palette = !isFocused() && (state.wishlist || state.layer !== "none") ? "calm" : "full";
+  const palette = state.wishlist || state.layer !== "none" ? "calm" : "full";
   if (palette === state.basePalette) return;
   state.basePalette = palette;
   setBasePalette(state.map, palette);
@@ -669,18 +681,14 @@ function legendWords(layer) {
   return layer.lowerIsBetter ? [t("bandHigh"), t("bandLow")] : [t("bandLow"), t("bandHigh")];
 }
 
-// Name pins: the suggested neighborhoods of the chosen trade, or (opening view) those with a strongest lead (★).
-// The most important come first: they win when pins overlap (declutterPins).
+// Name pins: on the overview of every trade, the areas with a strongest lead (D80). A chosen trade's areas get mini
+// cards instead (D145). The most important come first: they win when pins overlap (declutterPins).
 function pinnedDongs() {
-  if (state.wishlist || state.sim || isFocused()) return [];
-  if (state.trade) {
-    return rankedCandidates().map(({ dong, candidate }) => ({ dong, strong: candidate.sales_per_shop === "high" }));
-  }
-  if (state.layer !== "suggested") return [];
-  return strongDongsInOrder().map((dong) => ({ dong, strong: true }));
+  if (state.trade || state.wishlist || state.sim || isFocused() || state.layer !== "suggested") return [];
+  return strongDongsInOrder();
 }
 
-// At home, the ★ areas by their biggest gap among the trades that sell well: the order of the pins and of the lead list
+// At home, the areas where shops sell well, by their biggest gap among the trades that sell well: the order of the pins and of the lead list
 function strongDongsInOrder() {
   const biggestStrongGap = (dong) => Math.max(...dong.trade_candidates
     .filter((c) => c.sales_per_shop === "high").map((c) => c.expected - c.actual));
@@ -689,16 +697,23 @@ function strongDongsInOrder() {
     .sort((a, b) => biggestStrongGap(b) - biggestStrongGap(a));
 }
 
-function candidateOf(dong) {
-  return dong.trade_candidates.find((c) => c.trade === state.trade);
+function candidateOf(dong, trade = state.trade) {
+  return dong.trade_candidates.find((c) => c.trade === trade);
 }
 
-// The chosen trade's suggested neighborhoods in one order for the list and the numbered pins:
-// those whose shops already sell well (★) first, then the biggest gap first
-function rankedCandidates() {
-  return state.data.dongs.filter(isCandidate).map((dong) => ({ dong, candidate: candidateOf(dong) }))
+// A trade's suggested neighborhoods in one order for the list and the numbered pins:
+// those whose shops already sell well first, then the biggest gap first
+function rankedCandidates(trade = state.trade) {
+  return state.data.dongs.filter((dong) => isCandidate(dong, trade)).map((dong) => ({ dong, candidate: candidateOf(dong, trade) }))
     .sort((a, b) => (b.candidate.sales_per_shop === "high") - (a.candidate.sales_per_shop === "high")
-                    || a.dong.trades[state.trade].resid - b.dong.trades[state.trade].resid);
+                    || a.dong.trades[trade].resid - b.dong.trades[trade].resid);
+}
+
+// The start steps' sample: the café list's first area with its own shop count and the usual one for its crowd
+function startExample() {
+  const first = rankedCandidates("카페")[0];
+  if (!first) return null;
+  return { dong: first.dong, actual: first.candidate.actual, usual: Math.round(first.candidate.expected) };
 }
 
 // "07": ranks and counts in two digits, like the numbered stops of a printed map
@@ -706,19 +721,20 @@ function pinRank(n) {
   return String(n).padStart(2, "0");
 }
 
-// A pin: the lime dot sits on the neighborhood's centre, the rank and the name to its right (D75)
+// A pin: the near-black dot sits on the neighborhood's centre, the rank and the name to its right (D75). The mini
+// cards are drawn with the pins, so every change of view that redraws one redraws the other.
 function drawPins() {
   for (const pin of state.pins) pin.remove();
   state.pins = [];
   state.map.setFilter("dong-names", dongNameFilter());
-  pinnedDongs().forEach(({ dong, strong }, index) => {
+  pinnedDongs().forEach((dong, index) => {
     const button = document.createElement("button");
-    button.className = `pin${strong ? " strong" : ""}`;
+    button.className = "pin";
     button.type = "button";
     // D80: the pin carries only its number and name; "−25곳" on the map was hard to read, so the shop counts
     // live in the list and the report, said in words ("12곳 · 사람 수로 보면 보통 37곳")
     button.innerHTML = `<span class="pin-dot" aria-hidden="true"></span><span class="pin-rank">${pinRank(index + 1)}</span>`
-      + `<span class="pin-name">${escapeHtml(placeName(dong))}${strong ? '<span class="pin-star" aria-hidden="true">★</span>' : ""}</span>`;
+      + `<span class="pin-name">${escapeHtml(placeName(dong))}</span>`;
     button.addEventListener("click", (event) => { event.stopPropagation(); selectDong(dong); });
     const holder = document.createElement("div");
     holder.appendChild(button);
@@ -727,6 +743,80 @@ function drawPins() {
     state.pins.push(pin);
   });
   showPins();
+  drawMiniCards();
+}
+
+// Mini cards (D145, spec 4.1): on the map screen with a trade, each area worth a look gets a dot on its centre, a thin
+// line and a small card with its rank, name and shop counts, in rankedCandidates' order. They replace the trade's
+// numbered pins and the side card's list. Not with the wishlist or the customer map, nor on a page.
+function miniCardsShown() {
+  return Boolean(state.trade) && !isPageOpen() && !state.wishlist && !state.customers;
+}
+
+function drawMiniCards() {
+  for (const { marker } of state.miniCards) marker.remove();
+  state.miniCards = [];
+  if (!miniCardsShown()) return;
+  const ranked = rankedCandidates();
+  ranked.forEach(({ dong, candidate }, index) => {
+    const element = document.createElement("div");
+    element.className = "mini-marker";
+    element.style.zIndex = String(ranked.length - index);   // a line passing a higher rank's card goes under it
+    element.innerHTML = `<svg class="mini-line" aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0"/></svg>`
+      + `<span class="mini-dot" aria-hidden="true"></span>`
+      + `<button type="button" class="mini-card${dong === state.hovered ? " lit" : ""}" data-code="${dong.code}">`
+      + `<span class="mini-rank">${pinRank(index + 1)}</span>`
+      + `<span class="mini-name">${escapeHtml(placeName(dong))} <span class="mini-gu">${escapeHtml(guName(dong))}</span></span>`
+      + `<span class="mini-count">${t("miniCardLine", candidate.actual, Math.round(candidate.expected))}</span></button>`;
+    const card = element.querySelector(".mini-card");
+    card.addEventListener("pointerenter", () => setHovered(dong));
+    card.addEventListener("pointerleave", () => setHovered(null));
+    card.addEventListener("click", (event) => { event.stopPropagation(); selectDong(dong); });   // not the map's click too
+    const marker = new maplibregl.Marker({ element, anchor: "top-left" }).setLngLat([dong.center[1], dong.center[0]]).addTo(state.map);
+    state.miniCards.push({ dong, marker });
+  });
+  placeMiniCards();
+}
+
+// Measures the cards, puts each where mini-cards.js finds room and draws its line from the dot to the card's nearest
+// point. A card with no room hides with its dot and line. From zoom 15 they all hide, as the pins did: the shops show.
+function placeMiniCards() {
+  if (!state.miniCards.length) return;
+  const map = state.map, closeUp = state.dots.active;
+  for (const { marker } of state.miniCards) marker.getElement().hidden = closeUp;   // shown again before measuring
+  if (closeUp) return;
+  const origin = map.getContainer().getBoundingClientRect();
+  const anchors = state.miniCards.map(({ dong, marker }) => {
+    const at = map.project(marker.getLngLat()), card = marker.getElement().querySelector(".mini-card");
+    // whole px, as MapLibre rounds a marker's place once the map stops
+    return { x: origin.left + Math.round(at.x), y: origin.top + Math.round(at.y), width: card.offsetWidth,
+             height: card.offsetHeight, avoid: areaScreenBox(dong, origin) };
+  });
+  const places = placeCards(anchors, miniCardBlocks(), origin);
+  state.miniCards.forEach(({ marker }, index) => {
+    const element = marker.getElement(), place = places[index], anchor = anchors[index];
+    element.hidden = !place;
+    if (!place) return;
+    element.querySelector(".mini-card").style.transform = `translate(${place.left - anchor.x}px, ${place.top - anchor.y}px)`;
+    const end = lineEnd(anchor, { ...place, right: place.left + anchor.width, bottom: place.top + anchor.height });
+    const line = element.querySelector(".mini-line line");
+    line.setAttribute("x2", end.x - anchor.x);
+    line.setAttribute("y2", end.y - anchor.y);
+  });
+}
+
+// An area's box on screen (page px), from its bounding box
+function areaScreenBox(dong, origin) {
+  const [west, south, east, north] = state.bboxes.get(dong.code);
+  const northWest = state.map.project([west, north]), southEast = state.map.project([east, south]);
+  return { left: origin.left + northWest.x, top: origin.top + northWest.y, right: origin.left + southEast.x, bottom: origin.top + southEast.y };
+}
+
+// What the mini cards keep clear of: the boxes over the map (coveredAreas), the top bar and the map's credit
+function miniCardBlocks() {
+  const more = [document.getElementById("top-bar"), state.map.getContainer().querySelector(".maplibregl-ctrl-bottom-right")]
+    .map((element) => element.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0);
+  return [...coveredAreas(), ...more];
 }
 
 function showPins() {
@@ -734,11 +824,9 @@ function showPins() {
   declutterPins();
 }
 
-// A pin whose name would run under the docked panel reads leftwards instead (style.css .pin.flip)
+// A pin whose name would run past the map's right edge reads leftwards instead (style.css .pin.flip)
 function flipPins() {
-  const panel = document.getElementById("panel").getBoundingClientRect();
-  const folded = document.querySelector(".app").classList.contains("panel-folded");
-  const edge = window.innerWidth > NARROW_WIDTH && !folded && panel.width ? panel.left : window.innerWidth;
+  const edge = state.map.getContainer().getBoundingClientRect().right;
   for (const pin of state.pins) {
     const button = pin.getElement().firstChild;
     button.classList.remove("flip");
@@ -754,10 +842,12 @@ function overlaps(a, b) {
 // .pin.compact), then tries its rank on the dot's other side, above the dot and below it. A rank is never hidden
 // (round 5: hidden ranks left gaps in the numbering): a dot on almost the same spot as a placed one adds its rank to that
 // pin's ("05·06"); otherwise it keeps its last try, drawn under the higher ranks. A pin whose dot sits under the boxes
-// in the map's corners or the zoom buttons, or off the screen, is not drawn (rounds 5 and 6: a name peeked out beside them).
+// in the map's corners, the floating cards or the zoom buttons, or off the map, is not drawn (rounds 5 and 6: a name
+// peeked out beside them).
 function declutterPins() {
   flipPins();
   const covered = coveredAreas();
+  const map = state.map.getContainer().getBoundingClientRect();
   const placed = [];
   state.pins.forEach((pin, index) => {
     const element = pin.getElement();
@@ -768,7 +858,7 @@ function declutterPins() {
     button.querySelector(".pin-also")?.remove();
     const dot = button.querySelector(".pin-dot").getBoundingClientRect();
     const middle = { left: dot.left + dot.width / 2, top: dot.top + dot.height / 2 };
-    const offScreen = middle.left < 0 || middle.left > window.innerWidth || middle.top < 0 || middle.top > window.innerHeight;
+    const offScreen = middle.left < map.left || middle.left > map.right || middle.top < map.top || middle.top > map.bottom;
     const underUi = offScreen || covered.some((area) => overlaps({ ...middle, right: middle.left, bottom: middle.top }, area));
     element.style.visibility = underUi ? "hidden" : "";
     if (underUi) return;
@@ -799,9 +889,10 @@ function declutterPins() {
   hideCoveredGuNames(placed.map((pin) => pin.box));
 }
 
-// The screen boxes over the map: what sits in its corners and the zoom buttons (the panel sits beside the map)
+// The screen boxes over the map: what sits in its corners, the time pill, the zoom buttons and, on the map screen, the
+// floating card (a page sits beside its map band instead)
 function coveredAreas() {
-  return [...document.querySelectorAll(".map-corner > *, .zoom-controls")]
+  return [...document.querySelectorAll(".map-corner > *, #time-strip, .zoom-controls, .app:not([data-view=page]) > #sheet")]
     .map((element) => element.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0);
 }
 
@@ -852,10 +943,10 @@ function zoomBand() {
 // The store dot or shop marker closest to the pointer, within a few pixels (small dots are hard to hit exactly)
 function storeDotAt(point) {
   if (!state.dots.streetLevel) return null;
-  if (isFocused() && state.map.queryRenderedFeatures(point, { layers: ["focus-mask"] }).length) return null;   // D112: covered shops do not answer
   const box = [[point.x - HIT_RADIUS, point.y - HIT_RADIUS], [point.x + HIT_RADIUS, point.y + HIT_RADIUS]];
+  const layers = ["store-icons", "shop-labels", "shop-outside", "store-icons-focus", "shop-labels-focus"];
   let best = null, bestDistance = Infinity;
-  for (const feature of state.map.queryRenderedFeatures(box, { layers: ["store-icons", "shop-labels", "shop-outside"] })) {
+  for (const feature of state.map.queryRenderedFeatures(box, { layers })) {
     const at = state.map.project(feature.geometry.coordinates);
     const y = at.y + (feature.properties.shift ?? 0);   // a stacked marker is drawn this far below its building's point
     const distance = (at.x - point.x) ** 2 + (y - point.y) ** 2;
@@ -867,16 +958,23 @@ function storeDotAt(point) {
   return best;
 }
 
+// The pointed-at area's outline, and its mini card lit with it
 function setHovered(dong) {
   if (state.hovered === dong) return;
   state.hovered = dong;
   showOutline("dong-hover", dong);
+  for (const card of state.miniCards) card.marker.getElement().querySelector(".mini-card").classList.toggle("lit", card.dong === dong);
 }
 
 function handlePointerMove(event) {
   const tooltip = document.getElementById("tooltip");
+  if (event.originalEvent.target.closest(".mini-card")) {   // a mini card lights its own area (drawMiniCards)
+    tooltip.hidden = true;
+    return;
+  }
   const dot = storeDotAt(event.point);
-  const dong = isFocused() ? null : dongAt(event.point);   // D112: the covered areas answer no pointer
+  const area = dongAt(event.point);
+  const dong = isFocused() && area === state.selected ? null : area;   // D144: on a page the nearby areas answer
   setHovered(dong);
   state.map.getCanvas().style.cursor = dot || dong ? "pointer" : "";
   if (!dot && !dong) {
@@ -900,8 +998,7 @@ function dongTooltip(dong) {
     const place = fullPlaceName(dong);
     if (!summary) return place;
     const names = (list) => list.map(tradeName).join(", ");
-    const suggested = summary.suggested.map((c) => `${tradeName(c.trade)}${c.sales_per_shop === "high" ? "★" : ""}`).join(", ");
-    return summary.suggested.length ? `${place} · ${t("tooltipSuggested", suggested)}` : `${place} · ${t("tooltipGaps", names(summary.gaps))}`;
+    return summary.suggested.length ? `${place} · ${t("tooltipSuggested", names(summary.suggested.map((c) => c.trade)))}` :`${place} · ${t("tooltipGaps", names(summary.gaps))}`;
   }
   const layer = LAYERS[state.layer];
   const value = layer.value ? layer.value(dong) : null;
@@ -921,11 +1018,9 @@ function handleClick(event) {
   }
   closeCard();
   const dong = dongAt(event.point);
-  if (isFocused()) {   // D112: exploring the open area's streets keeps it open; a tap on the covered map leaves it
-    if (dong !== state.selected) clearSelection();
-    return;
-  }
-  if (dong) selectDong(dong);   // a click fits the area too (spec 5.4)
+  // a click fits the area too (spec 5.4); on a page a nearby area replaces the open one (D144), whose own streets
+  // keep it open
+  if (dong && dong !== state.selected) selectDong(dong);
 }
 
 // ---------------------------------------------------------------------------
@@ -1001,16 +1096,18 @@ function floorOrder(a, b) {
   return rank(a) - rank(b);
 }
 
-// Above the dot when there is room, otherwise below it; always inside the window, with the arrow on the dot
+// Above the dot when there is room, otherwise below it; always inside the map's box, which a page's band makes low
+// (its height caps the card's, style.css), with the arrow on the dot
 function positionCard() {
   if (!state.card) return;
   const card = document.getElementById("store-card");
   const at = state.map.project([state.card.lng, state.card.lat]);
-  const width = state.map.getContainer().clientWidth;
+  const { clientWidth: width, clientHeight: height } = state.map.getContainer();
   const gap = 14, margin = 8;
   const below = at.y - card.offsetHeight - gap < margin;
   const left = Math.min(Math.max(at.x - card.offsetWidth / 2, margin), width - card.offsetWidth - margin);
-  const top = below ? at.y + gap : at.y - card.offsetHeight - gap;
+  const beside = below ? at.y + gap : at.y - card.offsetHeight - gap;
+  const top = Math.max(Math.min(beside, height - card.offsetHeight - margin), margin);   // shifted up off the bottom edge
   card.style.transform = `translate(${left}px, ${top}px)`;
   card.style.setProperty("--arrow-x", `${Math.min(Math.max(at.x - left, 16), card.offsetWidth - 16)}px`);
   card.classList.toggle("below", below);
@@ -1032,7 +1129,9 @@ async function refreshDots() {
   const bounds = state.map.getBounds();
   const codeOfGu = codeOfGuName();
   const guCodes = new Set();
+  const openAreaOnly = state.map.getZoom() < LABELS_MIN_ZOOM;   // below zoom 14 only an open area's own shops show (D144)
   for (const dong of state.data.dongs) {
+    if (openAreaOnly && dong.code !== state.dots.focusCode) continue;
     const [w, s, e, n] = state.bboxes.get(dong.code);
     if (n >= bounds.getSouth() && s <= bounds.getNorth() && e >= bounds.getWest() && w <= bounds.getEast()) guCodes.add(codeOfGu[dong.gu]);
   }
@@ -1151,7 +1250,6 @@ function chooseExtraKinds(kinds) {
 // The key view comes with the choice: the trade's gaps, or (no trade) gaps and suggestions for all trades
 function chooseTrade(trade, render = true) {
   state.customers = null;                         // any trade (or "전체 업종") leaves the customer map
-  showPanel();
   if (state.sim) endSimulation(false);
   state.trade = trade;
   state.layer = trade ? "tradeGap" : "none";      // clearing the trade goes back to the plain map (D80)
@@ -1171,21 +1269,44 @@ function chooseTrade(trade, render = true) {
   writeLink();
 }
 
+// An area's report opens as a page (its syncFocus fits and holds the area, holdArea). Another area chosen while one is
+// open replaces it, so Back still goes where the first one came from.
 // fit: false keeps the camera where it is (an address search has already flown to the building)
 function selectDong(dong, { fit = true } = {}) {
-  showPanel();                                    // first: the hold's fit measures the map's box beside the panel
-  state.selected = dong;
   state.fitOnOpen = fit;
   showOutline("dong-selected", dong);
-  renderSheet();                                  // its syncFocus fits and holds the area (holdArea)
+  if (state.selected && !state.compareOpen) {
+    state.selected = dong;
+    renderSheet();
+  } else {
+    if (state.compareOpen) endSimulation(false);   // a simulation under the compare page ends: the report shows, not the simulation
+    openPage({ selected: dong, compareOpen: false });
+  }
   writeLink();
 }
 
-function clearSelection() {
-  state.selected = null;
+// "전체 업종 보기": the overview of every trade is a page; Seoul fills its band at once. From an area's page (the map
+// view menu, spec 4.3 and 4.4) it is a page of its own over that area, so the area is let go: Back holds it again.
+function openOverview() {
+  setLayer("suggested");
   showOutline("dong-selected", null);
-  renderSheet();
-  writeLink();
+  openPage({ overviewOpen: true, compareOpen: false, selected: null });
+  fitSeoul({ animate: false });
+}
+
+// The overview is the page on show (no report or simulation opened over it)
+function overviewShown() {
+  return state.overviewOpen && !state.selected && !state.sim && !state.compareOpen;
+}
+
+// The map view menu: "every trade" opens the overview page; any other view closes it
+function chooseLayer(layer) {
+  if (layer === "suggested") {
+    if (!state.overviewOpen) openOverview();
+    return;
+  }
+  if (overviewShown()) goBack();
+  setLayer(layer);
 }
 
 function setLayer(layer) {
@@ -1194,8 +1315,125 @@ function setLayer(layer) {
   restyleAll();
   drawPins();
   renderLayerControl();
-  // at home the panel follows the map: the start view on the plain map, the overview on "all trades" (D80)
-  if (!state.trade && !state.selected && !state.sim && !state.wishlist && !state.customers) renderSheet();
+  // on the map screen with nothing chosen, the start card floats on the plain map and moves aside for a map view
+  if (!state.trade && !isPageOpen() && !state.wishlist && !state.customers) renderSheet();
+}
+
+// ---------------------------------------------------------------------------
+// Pages (D143): an area's report, the simulation and the overview are full pages over the map screen, with the map
+// moved into their band. Back (and Esc) returns to where the page was opened from: the stack keeps what lay under it.
+// ---------------------------------------------------------------------------
+function pageSnapshot() {
+  return { selected: state.selected, overviewOpen: state.overviewOpen, compareOpen: state.compareOpen };
+}
+
+function hasPage(snapshot) {
+  return Boolean(snapshot.selected || snapshot.overviewOpen || snapshot.compareOpen);
+}
+
+function isPageOpen() {
+  return Boolean(state.selected || state.sim || state.overviewOpen || state.compareOpen);
+}
+
+function openPage(change) {
+  setHovered(null);   // a mini card clicked to open this page leaves with the map screen before its pointerleave fires
+  state.backStack.push(pageSnapshot());
+  Object.assign(state, change);
+  renderSheet();
+}
+
+// A simulation ends back on its report; otherwise the page under this one shows, or the map screen
+function goBack() {
+  if (state.sim && !state.compareOpen) {
+    endSimulation();
+    return;
+  }
+  const leftOverview = state.overviewOpen, leftCompare = state.compareOpen;
+  const previous = state.backStack.pop() ?? { selected: null, overviewOpen: false, compareOpen: false };   // nothing under it: the map screen
+  Object.assign(state, previous);
+  if (overviewShown()) restoreOverviewChoices();
+  showOutline("dong-selected", state.selected);
+  renderSheet();
+  if (leftCompare) drawPins();   // the mini cards come back on the map screen
+  writeLink();
+  // the map's box changed with the page; a held area is fitted to its new box by refitHold instead
+  const boxChanged = state.overviewOpen !== leftOverview || (leftCompare && state.overviewOpen);
+  if (boxChanged && !state.selected) fitSeoul({ animate: false });
+}
+
+// The overview is every business type at once, on its own map view (openOverview). A page over it may have chosen a
+// business type (a lead) or another map view; Back to the overview gives it back as it was opened, with its pins.
+function restoreOverviewChoices() {
+  if (state.trade) {
+    chooseTrade("", false);
+    renderTradeMenu();
+    renderDotControls();
+  }
+  if (state.layer !== "suggested") setLayer("suggested");
+}
+
+// "← Back to the map" when Back leads to the map screen, "← Back" when it leads to another page
+function backLabel() {
+  const below = state.backStack.at(-1);
+  return below && hasPage(below) ? `← ${t("back")}` : t("backToMap");
+}
+
+function viewKind() {
+  if (isPageOpen()) return "page";
+  const startCard = !state.trade && !state.customers && !state.wishlist;
+  return startCard && state.layer === "none" ? "start" : "side";
+}
+
+function mapBand() {
+  return `<div id="map-band" class="map-band"></div>`;
+}
+
+// Before a view's HTML is replaced the stage waits in its home, so the swap never takes the map out of the document
+function parkStage() {
+  const stage = document.getElementById("map-stage");
+  if (stage.parentElement.id !== "map-home") document.getElementById("map-home").append(stage);
+}
+
+// The stage goes into the page's band, or fills the window under the bar. The map headline goes with it on a page,
+// where it is the band's colour key; on the map screen it is the floating card's first block.
+function placeStage() {
+  const stage = document.getElementById("map-stage");
+  const band = document.getElementById("map-band");
+  (band ?? document.getElementById("map-home")).append(stage);
+  // a page with no band (the compare page) covers the map waiting at home: inert keeps Tab off its hidden controls
+  document.getElementById("map-home").inert = !band && isPageOpen();
+  const headline = document.getElementById("map-headline");
+  if (band) stage.querySelector(".map-corner.top-left").prepend(headline);
+  else document.getElementById("sheet").prepend(headline);
+  const map = state.map;
+  if (!map) return;   // the opening view painted before the map
+  syncScrollZoom();
+  // the canvas keeps the size of the map's last resize, so a different box means the stage changed size
+  const box = map.getContainer(), canvas = map.getCanvas();
+  if (box.clientWidth !== canvas.clientWidth || box.clientHeight !== canvas.clientHeight) map.resize();
+}
+
+// Spec 4.3: in a page's band the wheel scrolls the page and only Ctrl + wheel zooms the map, which says so when the
+// founder scrolls over it (MapLibre's cooperative gestures). On exactly while the stage sits in a band: a page with no
+// band keeps its map waiting at home.
+function syncScrollZoom() {
+  const gestures = state.map.cooperativeGestures;
+  if (!document.querySelector("#map-band #map-stage")) {
+    gestures.disable();
+    return;
+  }
+  if (gestures.isEnabled()) return;
+  // shortcut: MapLibre 5.24 has no public setter for UI strings; check on a MapLibre upgrade
+  state.map._locale["CooperativeGesturesHandler.WindowsHelpText"] = t("mapCtrlZoom");
+  state.map._locale["CooperativeGesturesHandler.MacHelpText"] = t("mapCmdZoom");
+  gestures.enable();   // its message is written now, in the language of the moment
+}
+
+// "For reference only" sits in the map's bottom-left corner on the start screen, where no card says it (spec 4.1)
+function renderReferenceCorner() {
+  const corner = document.getElementById("reference-corner");
+  corner.hidden = viewKind() !== "start";
+  corner.textContent = t("referenceNote");
 }
 
 function stopPlaying() {
@@ -1211,7 +1449,7 @@ function togglePlay() {
       state.hour = (state.hour + 1) % 24;
       restyleAll();
       renderLayerControl();
-      if (state.selected) renderSheet();
+      if (state.selected) renderSheet({ keepScroll: true });   // played on a page (D144), the report stays where it was read
     }, PLAY_STEP_MS);
   }
   renderLayerControl();
@@ -1233,8 +1471,6 @@ function renderAll() {
   document.getElementById("sources").textContent = t("sources");
   document.querySelector(".brand").textContent = t("appName");
   document.getElementById("map").setAttribute("aria-label", t("mapLabel"));
-  labelSheetHandle();
-  renderPanelLabels();
   renderTradeMenu();
   renderSheet();
   restyleAll();
@@ -1244,7 +1480,7 @@ function renderAll() {
 }
 
 // The top bar's trade menu (top bar design 5.2): the button names the chosen trade or the customer map, or asks for a
-// trade on a lime fill; the menu lists 전체 업종, every trade by group and, at its bottom right, the customer map (D135).
+// trade on a near-black fill; the menu lists 전체 업종, every trade by group and, at its bottom right, the customer map (D135).
 // With a choice made, a × beside the button starts over (D136).
 function renderTradeMenu() {
   const button = document.getElementById("trade-menu-button");
@@ -1278,6 +1514,7 @@ function renderTradeMenu() {
     choice.addEventListener("click", () => {
       closeMenu(list);
       if (choice.dataset.trade === (state.customers ? null : state.trade)) return;   // the marked one again: nothing changes
+      if (overviewShown()) goBack();   // a trade is read on the map screen, not under the overview
       chooseTrade(choice.dataset.trade);
     });
   }
@@ -1292,6 +1529,9 @@ function renderTradeMenu() {
 function startOver() {
   closeWishlist();
   state.selected = null;
+  state.overviewOpen = false;
+  state.compareOpen = false;
+  state.backStack = [];
   showOutline("dong-selected", null);
   state.extraKinds = [];
   chooseTrade("", false);   // also ends a simulation and the customer map, clears the map view and redraws the pins
@@ -1300,54 +1540,51 @@ function startOver() {
   document.getElementById("trade-menu-button").focus();   // the × itself is gone
 }
 
-// keepScroll: a choice in a form redraws the panel without jumping back to its top, and keeps the focus on its button
+// keepScroll: a choice in a form redraws the view without jumping back to its top, and keeps the focus on its button
 function renderSheet({ keepScroll = false } = {}) {
-  const sheet = document.getElementById("sheet-body");
-  sheet.classList.remove("early");
-  sheet.removeAttribute("aria-busy");
-  const focusedId = keepScroll && sheet.contains(document.activeElement) ? document.activeElement.id : "";
-  if (state.sim) sheet.innerHTML = simulationView();
-  else if (state.selected) sheet.innerHTML = state.customers ? customerDongView(state.selected) : dongView(state.selected);
-  else if (state.customers) sheet.innerHTML = customersView();
-  else if (state.wishlist) sheet.innerHTML = wishlistView();
-  else if (state.trade) sheet.innerHTML = tradeView();
-  else sheet.innerHTML = homeView();
-  bindSheet();
-  // Phones: the opening view and a simulation start at the peek, so the map (and the new shop's pin) stays in view;
-  // every other answer opens at half height
-  const view = state.sim ? "sim" : state.selected ? "dong" : state.customers ? "customers" : state.wishlist ? "wishlist"
-    : state.trade ? "trade" : "home";
-  if (view !== state.sheetView) {
-    state.sheetView = view;
-    if (sheetStop() !== 2) setSheetStop(view === "home" || view === "sim" ? 0 : 1);
+  const body = document.getElementById("sheet-body");
+  body.classList.remove("early");
+  body.removeAttribute("aria-busy");
+  const focusedId = keepScroll && body.contains(document.activeElement) ? document.activeElement.id : "";
+  parkStage();
+  if (!isPageOpen()) {
+    state.backStack = [];        // the map screen has nothing under it
+    if (state.hold) liftHold();  // before the stage grows back: its resize must not fit the area being left again
   }
+  body.innerHTML = currentView();
+  bindSheet();
+  document.querySelector(".app").dataset.view = viewKind();
+  placeStage();
+  renderReferenceCorner();
   if (!keepScroll) document.getElementById("sheet").scrollTop = 0;
   if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
-  updateSheetTall();
   syncFocus();
   renderMapHeadline();   // its third line is the chosen area's standing
 }
 
-// When the panel reaches the bottom of the screen, the zoom buttons move left of it (a folded panel reaches nowhere)
-function updateSheetTall() {
-  const bottom = document.getElementById("sheet").getBoundingClientRect().bottom;
-  document.querySelector(".app").classList.toggle("sheet-tall", bottom > window.innerHeight - 140);
+function currentView() {
+  if (state.compareOpen) return compareView();
+  if (state.sim) return simulationView();
+  if (state.selected) return state.customers ? customerDongView(state.selected) : dongView(state.selected);
+  if (state.overviewOpen) return overviewView();
+  if (state.customers) return customersView();
+  if (state.wishlist) return wishlistView();
+  if (state.trade) return tradeView();
+  return startView();
 }
 
-// ----- Opening view: Seoul at a glance (gaps and suggestions for all trades) -----
+// ----- Opening view: Seoul at a glance -----
 // D80: the opening view chooses nothing. It says how to start in three steps; the overview of every trade's gaps
-// is one tap away ("전체 업종 보기"), and shows when that map view is on.
-function homeView() {
-  return state.layer === "suggested" ? overviewView() : startView();
-}
+// is one tap away ("전체 업종 보기"), as a page of its own (D143).
 
 // The three steps of the app, shown at home and in the welcome, each with the piece of screen it talks about
 function startStepsHtml() {
+  const example = startExample();   // steps 2 and 3 show a real area of the café list; without one they show no sample
   const pictures = [
     `<span class="trade-chip step-sample" aria-hidden="true">${tradeIcon("카페")}${escapeHtml(tradeName("카페"))}</span>`,
-    `<span class="pin step-sample" aria-hidden="true"><span class="pin-dot"></span><span class="pin-rank">01</span><span class="pin-name">${escapeHtml(t("startSamplePlace"))}</span></span>`,
-    `<span class="kn step-sample" aria-hidden="true"><span class="kn-label">${escapeHtml(t("knShops", tradeName("카페")))}</span>`
-      + `<span class="kn-value">${t("shopsNumber", 12)}</span><span class="kn-compare">${escapeHtml(t("knShopsCompare", 37))}</span></span>`,
+    example ? `<span class="pin step-sample" aria-hidden="true"><span class="pin-dot"></span><span class="pin-rank">01</span><span class="pin-name">${escapeHtml(placeName(example.dong))}</span></span>` : "",
+    example ? `<span class="kn step-sample" aria-hidden="true"><span class="kn-label">${escapeHtml(t("knShops", tradeName("카페")))}</span>`
+      + `<span class="kn-value">${t("shopsNumber", example.actual)}</span><span class="kn-compare">${escapeHtml(t("knShopsCompare", example.usual))}</span></span>` : "",
   ];
   const steps = t("startSteps").map(([title, body], index) => `<li>
       <span class="step-number">${index + 1}</span>
@@ -1372,7 +1609,6 @@ function startView() {
     <p class="sheet-lead">${t("startLead")}</p>
     ${startStepsHtml()}
     <div class="actions"><button type="button" class="primary-button" id="start-tour">${t("startTour")}</button></div>
-    ${referenceNote()}
     <section class="box start-more">
       <p class="box-headline">${t("startMoreTitle")}</p>
       <div class="start-links">
@@ -1386,9 +1622,10 @@ function startView() {
 // Gaps of every trade at once (the old opening view, D54/D76), now behind a choice and with the method folded away
 function overviewView() {
   const overview = state.overview;
-  return `<div class="sheet-header"><button type="button" class="icon-button" id="hide-overview" aria-label="${t("back")}">‹</button>
+  return `<div class="sheet-header"><button type="button" class="back-button" id="sheet-back">${backLabel()}</button>
       <div class="sheet-heading"><p class="eyebrow">${t("overviewTitle")}</p>
       <h2 class="sheet-title">${t("overviewHeadline", overview.candidateDongs)}</h2></div></div>
+    ${mapBand()}
     ${referenceNote()}
     <p class="sheet-lead">${t("overviewIntro")}</p>
     <section class="box">
@@ -1417,7 +1654,7 @@ function insightSentence() {
   return t("homeInsight", tested, roomTrades);
 }
 
-// Gaps -> suggestions -> strongest leads, as three shrinking bars (light blue, blue, then lime for the strongest)
+// Gaps -> suggestions -> strongest leads, as three shrinking bars (light blue, blue, then dark blue for the strongest)
 function funnelChart(overview) {
   // counted in neighborhoods (곳), like the welcome and the map; the trade count (건) follows in the small line
   const rows = [
@@ -1431,7 +1668,7 @@ function funnelChart(overview) {
   return `<ol class="funnel" aria-label="${t("funnelTitle")}">${items.join("")}</ol>`;
 }
 
-// Per trade: how many areas are worth a look, and how many of those also sell well (★)
+// Per trade: how many areas are worth a look, and how many of those also sell well
 function tradeCounts() {
   return Object.keys(state.meta.trade_subtypes).map((trade) => {
     const here = state.overview.candidates.filter(({ candidate }) => candidate.trade === trade);
@@ -1444,7 +1681,7 @@ function mostWorthALook() {
   return tradeCounts().reduce((best, count) => (count.total > best.total ? count : best));
 }
 
-// Suggested neighborhoods per trade: one blue bar each (★ part in lime), with what a gap means for the trade
+// Suggested neighborhoods per trade: one blue bar each (the part where shops sell well in dark blue), with what a gap means for the trade
 function tradeBars() {
   const counts = tradeCounts();
   const most = Math.max(...counts.map((c) => c.total));
@@ -1454,7 +1691,7 @@ function tradeBars() {
     return `<li><button type="button" class="trade-bar" data-trade="${escapeHtml(trade)}" title="${escapeHtml(t("tradeBarTitle", tradeName(trade), total, strong))}">
         <span class="trade-bar-name">${escapeHtml(tradeName(trade))}</span>
         <span class="trade-bar-track"><span class="trade-bar-fill" style="width:${width}%"><span class="trade-bar-strong" style="width:${strongWidth}%"></span></span>
-          <span class="trade-bar-value">${total}${strong ? ` <span>★${strong}</span>` : ""}</span></span>
+          <span class="trade-bar-value">${t("tradeBarValue", total, strong)}</span></span>
         ${statusChip(patternStatus(pattern), t("patternShort")[pattern])}
       </button></li>`;
   });
@@ -1565,11 +1802,10 @@ const tour = { step: 0, saved: null };   // saved: the screen before the tour, w
 function viewSnapshot() {
   const customers = state.customers;
   return {
-    trade: state.trade, layer: state.layer, selected: state.selected,
+    trade: state.trade, layer: state.layer, selected: state.selected, overviewOpen: state.overviewOpen, compareOpen: state.compareOpen,
     customers: customers && { ...customers, who: [...customers.who], when: [...customers.when], narrow: [...customers.narrow] },
     wishlist: state.wishlist && [...state.wishlist], extraKinds: [...state.extraKinds],
     camera: { center: state.map.getCenter(), zoom: state.map.getZoom() },
-    sheetStop: sheetStop(),
   };
 }
 
@@ -1587,103 +1823,52 @@ async function restoreView(saved) {
   state.wishMatches = new Set();
   if (state.wishlist) updateWishMatches();
   state.selected = saved.selected;
+  state.overviewOpen = saved.overviewOpen;
+  state.compareOpen = saved.compareOpen;
+  // shortcut: the pages under a restored page are not kept, so its Back goes to the map screen; save the stack in
+  // viewSnapshot if a tour started over a page opened from another page needs that page back
+  state.backStack = [];
   showOutline("dong-selected", saved.selected);
   drawPins();
   renderAll();
-  setSheetStopAtOnce(saved.sheetStop);   // after the redraw, which picks the view's usual stop
   state.map.jumpTo(saved.camera);
   writeLink();
 }
 
-// Steps 2 and 3: Seoul at a glance
-function showTourHome() {
-  chooseTrade("", false);
+// The tour's own screens: a trade (or none) and maybe its example area, with nothing else open and no page under it
+function showTourScreen(trade, dong) {
+  chooseTrade(trade, false);
   state.wishlist = null;
   state.wishMatches = new Set();
-  state.selected = null;
-  showOutline("dong-selected", null);
-  renderAll();
-  setSheetStopAtOnce(0);                 // the opening view's peek: on a small phone, half would hide the map's button
-  fitSeoul({ animate: false });
-}
-
-// Step 3: the example trade chosen, so the map shows its numbered areas and the legend explains the colours (D80:
-// the opening map is plain, so there would be nothing to read)
-function showTourTrade() {
-  chooseTrade(TOUR_TRADE, false);
-  state.wishlist = null;
-  state.wishMatches = new Set();
-  state.selected = null;
-  showOutline("dong-selected", null);
-  renderAll();
-  setSheetStopAtOnce(0);
-  fitSeoul({ animate: false });
-}
-
-// Phones: the sheet has three heights, a peek, half (the default) and nearly full (D75). A tap on the grab bar goes
-// one up (from full, back to half); a drag up or down goes one step that way.
-const SHEET_STOPS = ["peek", "half", "expanded"];
-
-function sheetStop() {
-  const sheet = document.getElementById("sheet");
-  return sheet.classList.contains("expanded") ? 2 : sheet.classList.contains("peek") ? 0 : 1;
-}
-
-function setSheetStop(index) {
-  const sheet = document.getElementById("sheet");
-  sheet.classList.toggle("peek", SHEET_STOPS[index] === "peek");
-  sheet.classList.toggle("expanded", SHEET_STOPS[index] === "expanded");
-  labelSheetHandle();
-}
-
-function labelSheetHandle() {
-  const expanded = document.getElementById("sheet").classList.contains("expanded");
-  document.getElementById("sheet-toggle").setAttribute("aria-label", t(expanded ? "sheetCollapse" : "sheetExpand"));
-}
-
-function bindSheetHandle() {
-  const handle = document.getElementById("sheet-toggle");
-  let startY = null, dragged = false;
-  handle.addEventListener("pointerdown", (event) => { startY = event.clientY; dragged = false; });
-  handle.addEventListener("pointerup", (event) => {
-    if (startY === null) return;
-    const moved = event.clientY - startY;
-    startY = null;
-    if (Math.abs(moved) < 12) return;   // a tap: the click below handles it
-    dragged = true;
-    setSheetStop(Math.min(2, Math.max(0, sheetStop() + (moved < 0 ? 1 : -1))));
-  });
-  handle.addEventListener("click", () => {
-    if (dragged) { dragged = false; return; }
-    setSheetStop(sheetStop() === 2 ? 1 : sheetStop() + 1);
-  });
-}
-
-// The phone sheet at its new height at once, with no slide: what the tour scrolls to and lights must be measured
-// where it ends up
-function setSheetStopAtOnce(index) {
-  const sheet = document.getElementById("sheet");
-  sheet.style.transition = "none";
-  setSheetStop(index);
-  sheet.getBoundingClientRect();   // apply the new height before the slide comes back
-  sheet.style.transition = "";
-}
-
-// Steps 4 and 5: the example's report (the phone sheet expanded for step 4), then the street around it
-function showTourExample({ street = false } = {}) {
-  const dong = tourDong();
-  chooseTrade(TOUR_TRADE, false);
-  state.wishlist = null;
-  state.wishMatches = new Set();
+  state.overviewOpen = false;
+  state.compareOpen = false;
+  state.backStack = [];
   state.selected = dong;
   showOutline("dong-selected", dong);
-  setSheetStopAtOnce(street ? 1 : 2);
   renderAll();
+}
+
+// Step 2: Seoul at a glance
+function showTourHome() {
+  showTourScreen("", null);
+  fitSeoul({ animate: false });
+}
+
+// Step 3: the example trade chosen, so the map shows its numbered areas and the headline explains the colours (D80:
+// the opening map is plain, so there would be nothing to read)
+function showTourTrade() {
+  showTourScreen(TOUR_TRADE, null);
+  fitSeoul({ animate: false });
+}
+
+// Steps 4 and 5: the example's report page, then the street around it in the page's map band
+function showTourExample({ street = false } = {}) {
+  const dong = tourDong();
+  showTourScreen(TOUR_TRADE, dong);
   // an offset, as the zoom-to-shops button does: a padding here would stay and stop the next fits from moving the map
   if (street) state.map.easeTo({ center: TOUR_SHOPS_CENTER, zoom: TOUR_STREET_ZOOM, offset: freeAreaOffset(), duration: 0 });
   else holdArea(dong, { animate: false });   // renderAll has started the hold already; this one lands at once
-  // 열어보기 in the middle of the sheet: at its bottom edge, a phone's window would cut off the ring
-  if (street) document.getElementById("simulate-dong")?.scrollIntoView({ block: "center" });
+  if (street) document.getElementById("map-band")?.scrollIntoView({ block: "center" });
   else evidenceBox()?.scrollIntoView({ block: "nearest" });
 }
 
@@ -1702,19 +1887,20 @@ function tourTargets(step) {
   if (step === 2) return [rectOf(document.getElementById("trade-menu-button"))];
   if (step === 3) return [rectOf(document.getElementById("map-headline")), rectOf(document.getElementById("trade-menu-button"))];
   if (step === 4) {
-    // the docked panel ends at the window's edge: when a resize pushes the box past it, bring it back so its ring shows
+    // the page ends at the window's edge: when a resize pushes the box past it, bring it back so its ring shows
     const box = evidenceBox(), rect = rectOf(box);
     if (rect && (rect.bottom > window.innerHeight || rect.top < 0)) box.scrollIntoView({ block: "nearest" });
     return [rectOf(box)];
   }
   const mapView = rectOf(document.getElementById("layer-toggle"));   // "같이 볼 가게" lives in its menu
-  const simulate = rectOf(document.getElementById("simulate-dong"));
-  // a phone has no free map between the cards for a third hole: the shop names show around the card
-  if (window.innerWidth <= NARROW_WIDTH) return [mapView, simulate];
   const point = state.map.project(TOUR_SHOPS_CENTER);
   const map = state.map.getContainer().getBoundingClientRect();
   const [width, height] = TOUR_MAP_BOX;
-  return [new DOMRect(map.left + point.x - width / 2, map.top + point.y - height / 2, width, height), mapView, simulate];
+  const shops = new DOMRect(map.left + point.x - width / 2, map.top + point.y - height / 2, width, height);
+  // 열어보기 is ringed only when the page shows all of it under the band
+  const simulate = rectOf(document.getElementById("simulate-dong"));
+  const simulateShows = simulate && simulate.top >= 0 && simulate.bottom <= window.innerHeight;
+  return simulateShows ? [shops, mapView, simulate] : [shops, mapView];
 }
 
 function tourCopy(step) {
@@ -1775,26 +1961,24 @@ function statusLine(status, text) {
 // ----- One trade: its suggested neighborhoods -----
 function tradeView() {
   const pattern = state.data.trade_patterns.find((p) => p.trade === state.trade);
-  const candidates = rankedCandidates();   // numbered like the pins (style.css counts the cards)
+  const count = rankedCandidates().length;   // the areas themselves are the map's mini cards (D145)
   const name = tradeName(state.trade);
-  const cards = candidates.map(({ dong, candidate }) => `
-    <button type="button" class="place-card" data-code="${dong.code}">
-      <span class="place-name">${escapeHtml(placeName(dong))} <span class="place-gu">${escapeHtml(guName(dong))}</span></span>
-      <span class="place-line">${t("knShopsSentence", name, candidate.actual, Math.round(candidate.expected))}</span>
-    </button>`);
   const { sales: salesMedian, close: closeMedian } = state.medians[state.trade];
-  return `<h2 class="sheet-title">${t("tradeTitle", name, candidates.length)}</h2>
+  // D143 (spec 4.1 D1): the title and a hint on the card; the trade's pattern, the wishlist and Seoul's figures under "More"
+  return `<h2 class="sheet-title">${t("tradeTitle", name, count)}</h2>
     ${referenceNote()}
-    <p class="callout callout-${pattern.pattern}">${statusChip(patternStatus(pattern.pattern), t("patternShort")[pattern.pattern])} ${t("patterns")[pattern.pattern]}</p>
-    <div class="place-list">${cards.join("") || `<p class="muted">${t("noCandidates")}</p>`}</div>
-    <div class="actions"><button type="button" class="secondary-button" id="open-wishlist">${t("wishlistButton")}</button></div>
-    <details class="more"><summary>${t("tradeSeoulTitle", name)}</summary>
+    <p class="card-hint">${t("clickCardHint")}</p>
+    ${count ? "" : `<p class="muted">${t("noCandidates")}</p>`}
+    <details class="more trade-more"><summary>${t("tradeMore")}</summary>
+      <p class="callout callout-${pattern.pattern}">${statusChip(patternStatus(pattern.pattern), t("patternShort")[pattern.pattern])} ${t("patterns")[pattern.pattern]}</p>
+      <div class="actions"><button type="button" class="secondary-button" id="open-wishlist">${t("wishlistButton")}</button></div>
+      <p class="subhead">${t("tradeSeoulTitle", name)}</p>
       <div class="kn-grid">
         ${keyNumber(t("knSalesSeoul"), salesMedian === null ? "–" : formatWon(salesMedian), t("knPer3Months"))}
         ${keyNumber(t("knCloseSeoul"), closeMedian === null ? "–" : `${closeMedian.toFixed(1)}%`, t("knCloseSeoulNote"))}
       </div>
-    </details>
-    <p class="fine-print">${t("candidateExplain")} ${t("simHintTrade", name)}</p>`;
+      <p class="fine-print">${t("candidateExplain")} ${t("simHintTrade", name)}</p>
+    </details>`;
 }
 
 // D80, D114: a report a shop owner reads in one look. The finding first, then 7 cards that each say what a number
@@ -1807,7 +1991,7 @@ function dongView(dong) {
     ${tradeVerdict(dong)}
     <section class="key-numbers" aria-label="${escapeHtml(t("readoutTitle"))}">
       <p class="eyebrow">${t("readoutTitle")}</p>
-      <div class="kn-grid">${tradeCards(dong).join("")}</div>
+      <div class="kn-grid">${cardsAroundBand(tradeCards(dong))}</div>
     </section>
     ${reportAsk(dong)}
     <div class="actions"><button type="button" class="primary-button" id="simulate-dong">${t("simulateHere", tradeName(state.trade))}</button></div>
@@ -1818,12 +2002,18 @@ function dongView(dong) {
     ${moreDetails(dong)}`;
 }
 
+// The map band follows the first row of cards (the main card and the next), so the main number stays on the first
+// screen (spec 4.2); the CSS keeps it in the grid's second row whatever a grown card does to the rows
+function cardsAroundBand(cards) {
+  return [...cards.slice(0, 2), mapBand(), ...cards.slice(2)].join("");
+}
+
 // The report's header also says how old its data is, with the "for reference" note (D95: one line, not a box)
 function sheetHeader(dong, { dataLine = false } = {}) {
   const kicker = [state.trade ? tradeName(state.trade) : "", guName(dong)].filter(Boolean).map(escapeHtml).join(" / ");
   const romanized = getLanguage() === "ko" ? `<span class="sheet-romanized">${escapeHtml(dong.dong_en)}</span>` : "";
   return `<div class="sheet-header">
-      <button type="button" class="icon-button" id="sheet-back" aria-label="${t("back")}">‹</button>
+      <button type="button" class="back-button" id="sheet-back">${backLabel()}</button>
       <div class="sheet-heading"><p class="kicker">${kicker}</p><h2 class="sheet-title report-title">${escapeHtml(placeName(dong))}</h2>
         <p class="sheet-subtitle">${romanized}${escapeHtml(typeName(dong.type))} · ${escapeHtml(zoneName(dong.zone))}</p>
         ${dataLine ? `<p class="data-line">${t("dataLine")}</p>` : ""}</div>
@@ -1843,6 +2033,7 @@ function pickTradeView(dong) {
     .map((trade) => `<button type="button" class="trade-chip" data-pick-trade="${escapeHtml(trade)}">${tradeIcon(trade)}${escapeHtml(tradeName(trade))}</button>`);
   return `
     ${sheetHeader(dong)}
+    ${mapBand()}
     <p class="pick-trade-lead">${t("pickTradeLead")}</p>
     ${suggestedTradesSection(dong)}
     <section class="box">
@@ -1961,7 +2152,7 @@ function salesChangeText(change) {
   return rounded === 0 ? t("sameYearAgo") : t("salesChangeShort", signed(rounded));
 }
 
-// A word in lime: what Seoul Scout points at (fewer shops than its crowd would usually mean)
+// A word in near-black: what Seoul Scout points at (fewer shops than its crowd would usually mean)
 function brandChip(label) {
   return `<span class="status status-brand"><span class="status-icon" aria-hidden="true">↓</span>${escapeHtml(label)}</span>`;
 }
@@ -1984,7 +2175,7 @@ function verdictHeadline(dong) {
 function tradeVerdict(dong) {
   const candidate = dong.trade_candidates.find((c) => c.trade === state.trade);
   const { headline, reason } = verdictHeadline(dong);
-  const tags = candidate ? statusChip("good", t("candidateTag")) : "";   // no ★ chip and no signal (12/2 note, D132)
+  const tags = candidate ? statusChip("good", t("candidateTag")) : "";   // no star chip and no signal (12/2 note, D132)
   return `<section class="verdict">
       <h3 class="verdict-headline">${headline}</h3>
       ${reason ? `<p class="verdict-reason">${reason}</p>` : ""}
@@ -1994,8 +2185,8 @@ function tradeVerdict(dong) {
 
 // ---------------------------------------------------------------------------
 // The report's cards (D114, the team note): each says what its number means for the business in one easy sentence,
-// with a small picture and what it is compared with. The + button grows a card to the panel's full width with its
-// picture twice as tall and its figures listed, pushing the cards below it down; it never covers the map.
+// with a small picture and what it is compared with. The + button grows a card to two of the page's three columns with
+// its picture twice as tall and its figures listed, moving the cards after it; it never covers the map.
 // ---------------------------------------------------------------------------
 const grownCards = { report: "", keys: new Set() };   // kept while the same trade and area stay open
 const CARD_ORDER = {
@@ -2057,7 +2248,7 @@ function tradeValues(key) {
   return state.data.dongs.map((d) => d.trades[state.trade]?.[key]).filter(Number.isFinite);
 }
 
-// The shops against the usual for the crowd (D81), the year's change, and the gap in lime when there are fewer
+// The shops against the usual for the crowd (D81), the year's change, and the gap in near-black when there are fewer
 function shopsCard(values, name) {
   const shops = values.shops ?? 0, change = values.shops_change;
   const expected = isKnown(values.expected) ? Math.round(values.expected) : null;
@@ -2246,7 +2437,7 @@ function housesGraph(rate, risky) {
 
 const SALES_BANDS = [[0, 6], [6, 11], [11, 14], [14, 17], [17, 21], [21, 24]];   // the hours of t("timeBands")
 
-// One line of the day from 10:00 to 24:00 (the team note), the busiest band in lime with an ink edge. D117: it starts
+// One line of the day from 10:00 to 24:00 (the team note), the busiest band in blue with an ink edge. D117: it starts
 // at 06:00 when 6–11h is the busiest band, and runs on to 06:00 for night trades (D115) or when 0–6h is the busiest.
 function timeStrip(shares, { night = false } = {}) {
   const busiest = shares.indexOf(Math.max(...shares));
@@ -2268,7 +2459,7 @@ function timeStrip(shares, { night = false } = {}) {
 
 const PIE_GREYS = ["#9aa0a6", "#d5d9de"];   // the other slices, alternating so neighbours stay apart
 
-// A pie of the sales by age: the biggest slice lime with an ink edge, drawn last so its edge shows; the others grey
+// A pie of the sales by age: the biggest slice blue with an ink edge, drawn last so its edge shows; the others grey
 function pieGraph(shares) {
   const total = shares.reduce((sum, share) => sum + share, 0) || 1, top = shares.indexOf(Math.max(...shares));
   const point = (angle) => `${Math.cos(angle).toFixed(4)} ${Math.sin(angle).toFixed(4)}`;
@@ -2280,7 +2471,7 @@ function pieGraph(shares) {
     const d = sweep > 2 * Math.PI - 0.001 ? "M0 -1A1 1 0 1 1 0 1A1 1 0 1 1 0 -1Z"
       : `M0 0L${point(from)}A1 1 0 ${sweep > Math.PI ? 1 : 0} 1 ${point(angle)}Z`;
     if (age === top) {
-      topSlice = `<path class="top" data-age="${age}" d="${d}" fill="${COLORS.brandFill}" stroke="${COLORS.ink}" stroke-width="0.04" stroke-linejoin="round"/>`;
+      topSlice = `<path class="top" data-age="${age}" d="${d}" fill="${COLORS.map}" stroke="${COLORS.ink}" stroke-width="0.04" stroke-linejoin="round"/>`;
       return "";
     }
     return `<path data-age="${age}" d="${d}" fill="${PIE_GREYS[grey++ % 2]}" stroke="#fff" stroke-width="0.03"/>`;
@@ -2352,7 +2543,7 @@ function suggestedTradesSection(dong) {
   const summary = state.overview.byDong.get(dong.code);
   if (!summary) return "";
   const suggested = summary.suggested.map((c) => `<button type="button" class="trade-chip suggested" data-pick-trade="${escapeHtml(c.trade)}">
-      ${tradeIcon(c.trade)}${escapeHtml(tradeName(c.trade))}${c.sales_per_shop === "high" ? " ★" : ""}</button>`);
+      ${tradeIcon(c.trade)}${escapeHtml(tradeName(c.trade))}</button>`);
   const gapOnly = summary.gaps.filter((trade) => !summary.suggested.some((c) => c.trade === trade))
     .map((trade) => `<button type="button" class="trade-chip" data-pick-trade="${escapeHtml(trade)}">${tradeIcon(trade)}${escapeHtml(tradeName(trade))}</button>`);
   if (!suggested.length && !gapOnly.length) return "";
@@ -2415,44 +2606,39 @@ function hourlyChart(hourly, { days = ["weekday", "weekend"], shade = [] } = {})
     </div>`;
 }
 
-// The legend's key to the numbered pins and their ★ (D75). The "−N곳" example is pin 01's own figure, so the key
-// never shows a number the map does not have (round 3: a fixed "−25곳" read as data on every trade).
+// The headline's key to the numbers on the map: the overview's pins (D75), or a trade's mini cards (D145)
 function pinKeyHtml() {
-  return `<p class="legend-extra legend-pin-key"><span class="pin" aria-hidden="true"><span class="pin-dot"></span>`
-    + `<span class="pin-rank">01</span></span>${t(state.trade ? "pinKeyTrade" : "pinKeyHome")}</p>`
-    + `<p class="legend-extra"><b class="pin-star" aria-hidden="true">★</b> ${t("strongBadge")}</p>`;
+  if (isFocused()) return "";   // an open area's page draws no pins or mini cards
+  const sample = state.trade ? `<span class="mini-rank" aria-hidden="true">01</span>`
+    : `<span class="pin" aria-hidden="true"><span class="pin-dot"></span><span class="pin-rank">01</span></span>`;
+  return `<p class="legend-extra legend-pin-key">${sample}${t(state.trade ? "pinKeyTrade" : "pinKeyHome")}</p>`;
 }
 
 // The map view menu in the top bar, and the map's bottom-left boxes: the time strip for an hourly view, the shop key
 function renderLayerControl() {
-  const focused = isFocused();   // D112: no colour on the map while an area is open, so no map views; the shop key stays
   const layer = LAYERS[state.layer];
   document.getElementById("layer-toggle").innerHTML =
     `<span class="layer-icon" aria-hidden="true">${LAYERS_ICON}</span><span>${t("layerButton")}</span>${CHEVRON_ICON}`;
   const available = ([, l]) => (state.customers ? l.customersOnly
     : !l.customersOnly && (!l.needsTrade || state.trade) && (!l.withoutTrade || !state.trade));
-  const options = focused ? [] : Object.entries(LAYERS).filter(available).map(([key, l]) =>
+  const options = Object.entries(LAYERS).filter(available).map(([key, l]) =>
     `<button type="button" role="menuitemradio" aria-checked="${key === state.layer}" class="menu-item${key === state.layer ? " on" : ""}" data-layer="${key}">${escapeHtml(l.label())}</button>`);
   const menu = document.getElementById("layer-options");
   menu.innerHTML = options.join("");
   for (const item of menu.querySelectorAll(".menu-item")) {
     item.addEventListener("click", () => {
       closeMenu(document.getElementById("layer-menu"));
-      setLayer(item.dataset.layer);
+      chooseLayer(item.dataset.layer);
     });
   }
-  // an area fitted below zoom 14 has no shop controls yet: the menu says to zoom in, as the zoom hint does
-  const zoomNote = document.getElementById("layer-zoom-note");
-  zoomNote.hidden = !(focused && !state.dots.streetLevel);
-  zoomNote.textContent = t("zoomHint");
-  renderTimeStrip(layer.timed && !focused);
+  renderTimeStrip(layer.timed);
   const shopKey = document.getElementById("shop-key");
   shopKey.innerHTML = shopLegendHtml();
   shopKey.hidden = !shopKey.innerHTML;
   renderMapHeadline();
 }
 
-// The hours of an hourly view (weekday or weekend, the hour, play), in a strip at the map's bottom left
+// The hours of an hourly view (weekday or weekend, the hour, play), in a pill at the map's bottom centre
 function renderTimeStrip(shown) {
   const strip = document.getElementById("time-strip");
   strip.hidden = !shown;
@@ -2491,33 +2677,21 @@ function renderMapHeadline() {
   if (!content) return;
   const { finding, key, colors, words = [], here = -1, standing = "", note = "" } = content;
   const bar = colors.map((color, index) => `<span${index === here ? ' class="here"' : ""} style="background:${color}"></span>`).join("");
-  const open = Boolean(state.headlineOpen);   // phones: the finding only, until ⌄ opens the rest
-  box.classList.toggle("open", open);
   box.setAttribute("aria-live", state.playing ? "off" : "polite");   // the playing hour would be read out every step
-  const html = `<div class="mh-top"><p class="mh-finding">${escapeHtml(finding)}</p>
-      <button type="button" id="mh-more" class="mh-more" aria-expanded="${open}" aria-label="${t("mhMore")}">⌄</button></div>
-    <div class="mh-rest">
-      <div class="mh-read"><p class="mh-key">${escapeHtml(key)}</p><div class="legend-bar">${bar}</div>
-        <div class="legend-words">${words.map((word) => `<span>${escapeHtml(word)}</span>`).join("")}</div>
-        <button type="button" id="mh-guide" class="text-button">${t("mhGuide")}</button></div>
-      ${standing ? `<p class="mh-standing">${escapeHtml(standing)}</p>` : ""}${note}</div>`;
+  const html = `<div class="mh-top"><p class="mh-finding">${escapeHtml(finding)}</p></div>
+    <div class="mh-read"><p class="mh-key">${escapeHtml(key)}</p><div class="legend-bar">${bar}</div>
+      <div class="legend-words">${words.map((word) => `<span>${escapeHtml(word)}</span>`).join("")}</div>
+      <button type="button" id="mh-guide" class="text-button">${t("mhGuide")}</button></div>
+    ${standing ? `<p class="mh-standing">${escapeHtml(standing)}</p>` : ""}${note}`;
   if (html !== state.headlineHtml) {   // a live region: rewriting the same words would read them out again
     state.headlineHtml = html;
     box.innerHTML = html;
-    box.querySelector("#mh-more").addEventListener("click", toggleMapHeadline);
     box.querySelector("#mh-guide").addEventListener("click", openReadingGuide);
   }
 }
 
-function toggleMapHeadline() {
-  state.headlineOpen = !state.headlineOpen;
-  renderMapHeadline();
-  document.getElementById("mh-more").focus();   // the button was redrawn: keep the keyboard where it was
-}
-
 // What the headline says for the current view, or null when the map shows no colour
 function mapHeadlineContent() {
-  if (isFocused()) return null;   // D112: the open area shows with no colour
   if (state.wishlist) {
     if (!state.wishlist.length) return null;
     return { finding: t("mhWishlist", state.wishMatches.size), key: t("mhKeyWish"), colors: [SUGGESTED_STYLE.one.wash] };
@@ -2550,7 +2724,7 @@ function mapHeadlineContent() {
 function gapHeadline() {
   const resid = (dong) => dong.trades[state.trade]?.resid ?? null;
   const far = state.data.dongs.filter((dong) => resid(dong) !== null && resid(dong) <= GAP_STYLE[0].upTo).length;
-  const worth = state.data.dongs.filter(isCandidate).length;
+  const worth = state.data.dongs.filter((dong) => isCandidate(dong)).length;
   const chosen = state.selected && resid(state.selected) !== null ? simulatedGap(state.selected) ?? resid(state.selected) : null;
   const here = chosen === null ? -1 : GAP_STYLE.indexOf(gapStyle(chosen));
   return {
@@ -2601,7 +2775,8 @@ function openReadingGuide() {
   document.getElementById("reading-guide").scrollIntoView({ block: "start" });
 }
 
-// The legend's "가게" section (D71): the same markers the map draws, from zoom 14 where they show
+// The legend's "가게" section (D71): the same markers the map draws, from zoom 14 where they show, and at any zoom with
+// an area open (D144)
 function shopLegendHtml() {
   if (!state.dots?.streetLevel) return "";
   const rows = [];
@@ -2625,39 +2800,60 @@ function renderCompareButton() {
   button.textContent = t("compareButton", state.compared.length);
 }
 
-function renderCompare() {
-  const dialog = document.getElementById("compare-dialog");
-  const trade = state.trade, name = tradeName(trade);
-  const row = (label, cell) => `<tr><th scope="row">${label}</th>${state.compared.map((d) => `<td>${cell(d)}</td>`).join("")}</tr>`;
-  const rows = [row("", (d) => escapeHtml(typeName(d.type)))];
-  if (trade) {
-    rows.push(row(t("tileShops", name), (d) => `${d.trades[trade]?.shops ?? 0} <span class="muted">/ ${Math.round(d.trades[trade]?.expected ?? 0)}</span>`));
-    rows.push(row(t("tileSales"), (d) => (d.trades[trade]?.sales_per_shop ? formatWon(d.trades[trade].sales_per_shop) : "–")));
-    rows.push(row(`${name} · ${t("tileClose")}`, (d) => (d.trades[trade]?.close_rate === null || d.trades[trade]?.close_rate === undefined ? "–" : `${d.trades[trade].close_rate.toFixed(1)}%`)));
+// The compare page (D146, spec 4.5): one column per area, the report's own cards as rows. Each cell is a card's label,
+// sentence and comparison line read from the card the report would draw, so a row says the same thing in every column.
+// Without a business type only the cards that need none exist: people, rent and spending.
+function compareCells(dong) {
+  const cards = state.trade ? tradeCards(dong) : [peopleCard(dong, false), rentCard(dong), spendingCard(dong, null)];
+  const template = document.createElement("template");
+  template.innerHTML = cards.join("");
+  const cells = new Map();
+  for (const card of template.content.querySelectorAll("[data-card]")) {
+    const part = (selector) => card.querySelector(selector).innerHTML;
+    cells.set(card.dataset.card, { label: part(".kn-label"), sentence: part(".kn-sentence"), compare: part(".kn-compare") });
   }
-  const label = t("compareLabels");
-  rows.push(row(label.people, (d) => t("comparePeople", formatNumber(d.kpi.lp_wd_day))));
-  rows.push(row(label.close, (d) => `${d.kpi.close_rate_total.toFixed(1)}%`));
-  rows.push(row(label.rent, (d) => (d.info.rent_area_km > RENT_FAR_KM ? "–" : t("rentShort", d.kpi.rent_small_shop))));
-  rows.push(row(label.perPeople, (d) => t("comparePerPeople", d.kpi.stores_per_1k_wd_day.toFixed(1))));
-  const header = state.compared.map((d) => `<th scope="col">${escapeHtml(placeName(d))}<button type="button" class="icon-button remove" data-code="${d.code}" aria-label="${t("close")}">×</button></th>`);
-  dialog.querySelector(".dialog-body").innerHTML = `<h2 class="sheet-title">${t("compareTitle")}</h2>
-    <table class="compare-table"><thead><tr><th></th>${header.join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>
-    <button type="button" class="text-button" id="clear-compare">${t("clearCompare")}</button>`;
-  for (const button of dialog.querySelectorAll(".remove")) {
-    button.addEventListener("click", () => {
-      state.compared = state.compared.filter((d) => d.code !== button.dataset.code);
-      renderCompareButton();
-      if (state.compared.length) renderCompare(); else dialog.close();
-      if (state.selected) renderSheet({ keepScroll: true });
-    });
-  }
-  dialog.querySelector("#clear-compare").addEventListener("click", () => {
-    state.compared = [];
-    renderCompareButton();
-    dialog.close();
-    if (state.selected) renderSheet({ keepScroll: true });
+  return cells;
+}
+
+function compareView() {
+  // building the cards runs resetGrownCards for each area: the open report's grown cards are put back afterwards
+  const grown = { report: grownCards.report, keys: new Set(grownCards.keys) };
+  const areas = state.compared.map((dong) => ({ dong, cells: compareCells(dong) }));
+  grownCards.report = grown.report;
+  grownCards.keys = grown.keys;
+  const rowKeys = [...areas[0].cells.keys()];   // the same trade for every area: the same cards in the same order
+  const rowNames = rowKeys.map((key) => `<p class="compare-rowname" data-card="${key}">${areas[0].cells.get(key).label}</p>`);
+  const columns = areas.map(({ dong, cells }) => {
+    const rows = rowKeys.map((key) => `<div class="compare-cell" data-card="${key}"><p class="kn-sentence">${cells.get(key).sentence}</p>`
+      + `<p class="kn-compare">${cells.get(key).compare}</p></div>`);
+    return `<div class="compare-col" data-code="${dong.code}">
+      <div class="compare-head"><p class="compare-name">${escapeHtml(placeName(dong))}</p><p class="compare-gu">${escapeHtml(guName(dong))}</p>
+        <button type="button" class="icon-button compare-remove" data-code="${dong.code}" aria-label="${escapeHtml(t("removeFromCompare", placeName(dong)))}">×</button>
+        <button type="button" class="secondary-button compare-open-report" data-code="${dong.code}">${t("openReport")}</button></div>
+      ${rows.join("")}</div>`;
   });
+  return `<div class="sheet-header"><button type="button" class="back-button" id="sheet-back">${backLabel()}</button>
+      <div class="sheet-heading"><h2 class="sheet-title">${t("compareTitle")}</h2></div></div>
+    <div class="compare-grid" style="--columns:${areas.length}; --rows:${rowKeys.length + 1}">
+      <div class="compare-names"><div class="compare-head"></div>${rowNames.join("")}</div>${columns.join("")}</div>
+    <button type="button" class="text-button" id="clear-compare">${t("clearCompare")}</button>`;
+}
+
+// The last area taken out leaves nothing to compare: it acts as Clear all
+function removeFromCompare(code) {
+  state.compared = state.compared.filter((d) => d.code !== code);
+  if (!state.compared.length) {
+    clearCompare();
+    return;
+  }
+  renderCompareButton();
+  renderSheet({ keepScroll: true });
+}
+
+function clearCompare() {
+  state.compared = [];
+  renderCompareButton();
+  goBack();
 }
 
 // ---------------------------------------------------------------------------
@@ -2666,6 +2862,8 @@ function renderCompare() {
 function bindControls() {
   document.getElementById("language").addEventListener("click", () => {
     setLanguage(getLanguage() === "ko" ? "en" : "ko");
+    state.map.cooperativeGestures.disable();   // its message is written as it turns on: on in the band, it is written anew
+    syncScrollZoom();
     for (const [layerId, text] of Object.entries(labelTexts(getLanguage()))) state.map.setLayoutProperty(layerId, "text-field", text);
     for (const layerId of ["gu-names", "dong-names"]) state.map.setLayoutProperty(layerId, "text-field", placeLabelField());
     renderAll();
@@ -2685,20 +2883,22 @@ function bindControls() {
   document.getElementById("zoom-in").addEventListener("click", () => state.map.zoomIn());
   document.getElementById("zoom-out").addEventListener("click", () => state.map.zoomOut());
   document.getElementById("seoul-all").addEventListener("click", () => {
-    if (isFocused()) clearSelection();
+    while (isPageOpen()) goBack();   // all of Seoul is the map screen's view
     fitSeoul();
   });
   document.getElementById("compare-open").addEventListener("click", () => {
-    renderCompare();
-    document.getElementById("compare-dialog").showModal();
+    if (state.compareOpen) return;
+    openPage({ compareOpen: true });
+    drawPins();   // the mini cards give way to the page
   });
-  document.getElementById("compare-close").addEventListener("click", () => document.getElementById("compare-dialog").close());
-  bindSheetHandle();
-  // Esc: an open bar menu closes first, on its own; the dialogs (help, compare, the tour) keep their own Esc
+  // Esc: an open bar menu closes first, on its own; then the building card (a dialog too); then a page goes back
+  // (spec 4.2), the compare page too. The dialogs (help, the tour) keep their own Esc.
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    if (!document.querySelector("dialog[open]") && closeOpenMenu()) return;
-    closeCard();
+    const dialogOpen = Boolean(document.querySelector("dialog[open]"));
+    if (!dialogOpen && closeOpenMenu()) return;
+    if (!dialogOpen && !state.card && isPageOpen()) goBack();
+    else closeCard();
   });
   bindMenu(document.getElementById("trade-menu-button"), document.getElementById("trade-menu-list"));
   bindMenu(document.getElementById("layer-toggle"), document.getElementById("layer-menu"));
@@ -2709,14 +2909,24 @@ function bindControls() {
 function bindSheet() {
   const on = (selector, handler) => document.getElementById(selector)?.addEventListener("click", handler);
   const dongOf = (code) => state.data.dongs.find((d) => d.code === code);
-  on("sheet-back", clearSelection);
+  on("sheet-back", goBack);
+  for (const button of document.querySelectorAll(".compare-remove")) button.addEventListener("click", () => removeFromCompare(button.dataset.code));
+  for (const button of document.querySelectorAll(".compare-open-report")) {
+    button.addEventListener("click", () => selectDong(dongOf(button.dataset.code)));
+  }
+  on("clear-compare", clearCompare);
   for (const card of document.querySelectorAll(".place-card, .example-open")) {
     card.addEventListener("click", () => {
       if (card.dataset.leadTrade) openLead(card.dataset.leadTrade, dongOf(card.dataset.code));
       else selectDong(dongOf(card.dataset.code));
     });
   }
-  for (const bar of document.querySelectorAll(".trade-bar")) bar.addEventListener("click", () => chooseTrade(bar.dataset.trade));
+  for (const bar of document.querySelectorAll(".trade-bar")) {
+    bar.addEventListener("click", () => {
+      if (overviewShown()) goBack();   // the trade is read on the map screen, not under the overview
+      chooseTrade(bar.dataset.trade);
+    });
+  }
   for (const chip of document.querySelectorAll("[data-pick-trade]")) {
     chip.addEventListener("click", () => openLead(chip.dataset.pickTrade, state.selected));
   }
@@ -2724,8 +2934,7 @@ function bindSheet() {
   for (const button of document.querySelectorAll("#sheet-body .kn-grow")) button.addEventListener("click", () => toggleCard(button));
   on("start-tour", beginTour);
   document.getElementById("start-trade")?.addEventListener("change", (event) => chooseTrade(event.target.value));
-  on("show-overview", () => setLayer("suggested"));
-  on("hide-overview", () => setLayer("none"));
+  on("show-overview", openOverview);
   on("open-wishlist", openWishlist);
   on("wishlist-back", closeWishlist);
   for (const button of document.querySelectorAll("#sheet-body [data-open-customers]")) {
@@ -2771,7 +2980,7 @@ function openLead(trade, dong) {
 }
 
 // ---------------------------------------------------------------------------
-// Find by wishlist (wishlist.js): tick conditions, see the neighborhoods meeting all of them outlined in lime
+// Find by wishlist (wishlist.js): tick conditions, see the neighborhoods meeting all of them outlined in blue
 // ---------------------------------------------------------------------------
 function openWishlist() {
   state.wishlist = [];
@@ -2895,6 +3104,8 @@ async function openCustomers(choice = {}) {
   state.wishlist = null;
   state.wishMatches = new Set();
   state.selected = null;
+  state.overviewOpen = false;
+  state.compareOpen = false;
   showOutline("dong-selected", null);
   state.customers = { ...cleanChoice(choice), name: "" };
   state.layer = "customers";
@@ -3012,7 +3223,7 @@ function customerBars(rows, typical) {
     const similar = state.extraKinds.length ? `<span class="customer-line">${t("similarLine", similarShops(dong))}</span>` : "";
     return `<button type="button" class="customer-bar" data-code="${dong.code}">
       <span class="customer-name">${escapeHtml(placeName(dong))}</span>
-      <span class="customer-track"><span class="customer-fill" style="width:${share(count)};background:${COLORS.brand}"></span>
+      <span class="customer-track"><span class="customer-fill" style="width:${share(count)};background:${COLORS.map}"></span>
         <span class="customer-typical" style="left:${share(typical)}"></span></span>
       <span class="customer-number">${formatNumber(count)}${t("people")}</span>${similar}</button>`;
   });
@@ -3025,11 +3236,12 @@ function customerDongView(dong) {
   const headline = t("customerHeadline", placeName(dong), state.customers.name.trim());
   return `
     <div class="sheet-header">
-      <button type="button" class="icon-button" id="sheet-back" aria-label="${t("back")}">‹</button>
+      <button type="button" class="back-button" id="sheet-back">${backLabel()}</button>
       <div class="sheet-heading"><h2 class="sheet-title">${escapeHtml(headline)}</h2>
         <p class="sheet-subtitle">${escapeHtml(guName(dong))} · ${escapeHtml(typeName(dong.type))} · ${escapeHtml(zoneName(dong.zone))}</p></div>
     </div>
     ${referenceNote()}
+    ${mapBand()}
     ${customerSection(dong)}
     ${similarSection(dong)}
     <section class="key-numbers"><div class="kn-grid">${[closeAllKeyNumber(dong), rentKeyNumber(dong), spendingCard(dong, null)].join("")}</div></section>
@@ -3074,13 +3286,13 @@ function similarSection(dong) {
 
 // ---------------------------------------------------------------------------
 // Simulation (simulation.js): "what if I open my shop here?"
-// A lime pin marks the shop; the 5-minute walk around it is drawn, competitors inside get a red ring, and the
+// A near-black pin marks the shop; the 5-minute walk around it is drawn, competitors inside get a red ring, and the
 // neighborhood's gap tint can be shown before and after the shop opens. Tap the map or drag the pin to move it.
 // ---------------------------------------------------------------------------
 function addSimulationLayers() {
   const map = state.map;
   map.addSource("sim-area", { type: "geojson", data: EMPTY });
-  // the 5-minute walk: a thin ink dash, no fill, so "내 가게" is the only filled lime mark there (round 5: a coloured
+  // the 5-minute walk: a thin ink dash, no fill, so "내 가게" is the only filled near-black mark there (round 5: a coloured
   // ring and wash with the rivals' rings read as one muddy texture). Dash lengths are in line widths: 4 px on, 4 off.
   map.addLayer({ id: "sim-area-line", type: "line", source: "sim-area",
     paint: { "line-color": COLORS.ink, "line-width": 1.5, "line-dasharray": [2.67, 2.67] } }, OUTLINE_BEFORE);
@@ -3214,10 +3426,11 @@ function simulationView() {
   const sim = state.sim, result = sim.result, name = tradeName(state.trade);
   const gu = guName(sim.dong), dongName = placeName(sim.dong);
   const header = `<div class="sheet-header">
-      <button type="button" class="icon-button" id="sim-end" aria-label="${t("simEnd")}">‹</button>
+      <button type="button" class="back-button" id="sim-end">← ${t("back")}</button>
       <div class="sheet-heading"><p class="eyebrow">${t("simEyebrow")}</p><h2 class="sheet-title">${t("simTitle", name)}</h2>
         <p class="sheet-subtitle">${escapeHtml(dongName)} · ${escapeHtml(gu)}</p></div>
-    </div>`;
+    </div>
+    ${mapBand()}`;
   if (!result) return `${header}<p class="muted">${t("loadingStores")}</p>`;
   // D134 (12/2 note): what changes when the shop opens, in one figure (the old 열기 전 / 연 뒤 switch changed only a caption)
   const figure = `<p class="sim-figure">${t("simFigure", name, result.competition.nearbyBefore, result.competition.nearbyAfter)}</p>`;
@@ -3261,7 +3474,7 @@ function simCompetitionSection(competition, name) {
     </section>`;
 }
 
-// Where the neighborhood sits on the gap scale, before (hollow) and after (lime) the new shop
+// Where the neighborhood sits on the gap scale, before (hollow) and after (dark blue) the new shop
 function gapMeter(gap) {
   const lowest = -3, highest = 3;
   const position = (score) => ((Math.min(highest, Math.max(lowest, score)) - lowest) / (highest - lowest)) * 100;
@@ -3299,7 +3512,7 @@ function simSalesSection(sales, name) {
     </section>`;
 }
 
-// The sales range (light lime), the likeliest point (dark lime: your shop) and the Seoul median (gray)
+// The sales range (light blue), the likeliest point (dark blue: your shop) and the Seoul median (gray)
 function salesBar(sales, seoul) {
   const top = Math.max(sales.high, seoul) * 1.15;
   const at = (value) => (value / top) * 100;
@@ -3326,7 +3539,7 @@ function simSurvivalSection(survival) {
     </section>`;
 }
 
-// Two lines over 0-5 years: this spot (lime, your shop) and the Seoul median of the trade (gray, dashed).
+// Two lines over 0-5 years: this spot (blue, your shop) and the Seoul median of the trade (gray, dashed).
 // The lines stretch with the panel; every label is HTML, so text keeps its size (D69).
 function survivalChart(survival) {
   const x = (year) => (year / SURVIVAL_YEARS) * 100;   // % of the plot's width
@@ -3446,7 +3659,6 @@ function bindSearch() {
     input.blur();
     if (state.sim) endSimulation(false);
     if (state.hold) liftHold();   // a search moves the camera past the held area's limits
-    showPanel();   // first, so an address's flight already leaves room for the panel (it unfolds after the flight otherwise)
     if (result.dong) selectDong(result.dong);
     else goToAddress(result.address);
   };
@@ -3499,7 +3711,11 @@ function bindSearch() {
   });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && results.length) choose(results[0]);
-    if (event.key === "Escape") { input.value = ""; list.hidden = true; }
+    if (event.key === "Escape") {
+      input.value = "";
+      list.hidden = true;
+      event.stopPropagation();   // clearing the search does not also leave the page (bindControls' Esc)
+    }
   });
 }
 
@@ -3514,10 +3730,10 @@ function goToAddress(address) {
     const building = state.dots.buildingByPosition({ code: address.code, lat: address.lat, lng: address.lng });
     const dong = building && state.data.dongs.find((d) => d.code === building.unit);
     if (!dong) {
-      if (isFocused()) clearSelection();   // the search lifted the hold: with no area to hold, an open one is left (D112)
+      if (isFocused()) goBack();   // the search lifted the hold: with no area to hold, an open one is left (D112)
       return;
     }
-    selectDong(dong, { fit: false });   // the search lifted the hold: the area is held again, in place, under a fresh panel
+    selectDong(dong, { fit: false });   // the search lifted the hold: the area is held again, in place, on its page
     const show = () => openCard(building);
     if (state.map.areTilesLoaded()) show(); else state.map.once("idle", show);
   });

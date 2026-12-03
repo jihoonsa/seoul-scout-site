@@ -1,29 +1,26 @@
 // Seoul Scout colors: one meaning per color, everywhere (map, panels, charts, buttons). style.css repeats these
-// values as CSS variables (--brand, --good, ...) and map-style.js has the base map's; change them together (D75).
+// values as CSS variables (--accent, --good, ...) and map-style.js has the base map's; change them together (D75).
 //
-//   lime      = you, our suggestions and what is good for a founder: the chosen trade and its shops, suggested
-//               neighborhoods, your shop, ✓ (always with ✓ or a word when it is a status) (D111, the team note)
-//   sky blue  = the map's data: every map view's tint, darker = better for a founder (D111)
+//   near-black = actions and what is yours: buttons, the chosen trade's shop markers, your shop, ✓ (always with ✓ or a
+//               word when it is a status) (D140)
+//   sky blue  = the map's data: every map view's tint, darker = better for a founder, and the chosen area's figures (D111)
 //   red       = risk only (always with ! and a word): closures, competitors within your shop's walk, crowded areas (D83)
 //   gray      = average, no data, other stores
 //   ink       = text, "here" in a chart, and what you selected (outline of a neighborhood or building)
 // Text colors reach 4.5:1 on white; red competitor dots and gray store dots stay apart for color-blind readers.
-// D111 (team note 1125): lime with a gradient is the service colour (it replaced D94's green), sky blue the map views'.
-// Lime is light: fills carry ink on them, marks on white use the darker lime, text the darkest. Red means risk only.
+// D140: the Apple-like look replaced D111's lime: near-black for actions, sky blue for data. Red means risk only.
 
 export const COLORS = {
-  brand: "#65a30d",            // lime marks on white: outlines, the chosen trade's shops, your shop, chart highlights (3.1:1)
-  brandFill: "#a3e635",        // lime fills, always with ink on them (12.1:1)
-  brandStrong: "#4d7c0f",      // lime text and links (5.0:1)
-  good: "#65a30d",
-  goodText: "#4d7c0f",
-  map: "#0284c7",              // sky blue: every map view's tint (D111)
+  accent: "#1d1d1f",           // buttons, the chosen trade's shop markers, your shop (near-black)
+  good: "#1d1d1f",             // a good status is its ✓ and word in near-black
+  goodText: "#1d1d1f",
+  map: "#0284c7",              // sky blue: every map view's tint and the chosen area's figures (D111)
   risk: "#d92d20",             // red, risk only (4.8:1)
   riskText: "#b42318",         // (6.6:1)
   neutral: "#8a8d91",
   neutralText: "#5b5f64",
   crowded: "#6a6d71",          // "more shops than its crowd would usually mean": the other side of a gap
-  ink: "#141517",
+  ink: "#1d1d1f",
   ground: "#f4f5f3",           // behind the map and outside Seoul (style.css --ground, map-style.js outside)
   store: "#5b5f64",            // a store dot when no trade is chosen
   typical: "#d5d7d2",          // the usual Seoul shop or neighborhood, hatched next to this one's ink bar

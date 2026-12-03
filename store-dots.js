@@ -7,7 +7,9 @@
 //   type (shop-markers.js GROUP_COLORS); from zoom 17 with a name ("스타벅스 +4"). Tapping one lists every store by
 //   floor. With a marked kind on the map, the icons fade so the markers stand out. (D80: three stages, as a founder
 //   asked: far out nothing, closer icons, closest icons and names. They were gray dots without a type.)
-// Only the 구 files of the area on screen are loaded, and below zoom 15 only when some kind is marked.
+// - D144: an open area's own shops show at any zoom, on layers of their own (setFocusArea): every marker, and as many
+//   type icons as fit without overlapping. Outside it the stages above stay.
+// Only the 구 files of the area on screen are loaded, and below zoom 15 only when some kind is marked or an area is open.
 
 import { COLORS } from "./colors.js";
 import { metersBetween } from "./simulation.js";
@@ -27,6 +29,7 @@ const MARKER_STEP_PX = 34;                       // a building's markers stack t
 const ICON_SHIFT = ["interpolate", ["linear"], ["get", "shift"], 0, ["literal", [0, 0]], 100, ["literal", [0, 100]]];
 const TEXT_SHIFT = ["interpolate", ["linear"], ["get", "shift"],
   0, ["literal", [1.1, 0]], 100, ["literal", [1.1, 100 / LABEL_TEXT_PX]]];
+const OUTSIDE_FOCUS = ["!", ["get", "focus"]];   // a building outside the open area (setFocusArea)
 
 export class StoreDots {
   constructor(map, meta, { beforeId, onLoading } = {}) {
@@ -41,6 +44,7 @@ export class StoreDots {
     this.mainTrade = null;
     this.competitorSubtypes = new Set();         // SEMAS subtypes of the chosen trade
     this.extraSubtypes = [];                     // "같이 볼 가게": extra SEMAS subtypes, in the order picked
+    this.focusCode = null;                       // the open area's code, else null (setFocusArea)
     this.addLayers(beforeId);
   }
 
@@ -51,16 +55,20 @@ export class StoreDots {
     // Every other shop: its type's icon from zoom 15, its name too from 17. Icons that would overlap wait for a closer
     // zoom (the busiest buildings are placed first), as on any street map.
     // Two layers: the icons are placed first, the names then fill the room left, so a name never hides an icon
-    this.map.addLayer({
-      id: "store-icons", type: "symbol", source: SOURCE, minzoom: DOTS_MIN_ZOOM,
+    const icons = {
+      type: "symbol", source: SOURCE,
       layout: {
         "icon-image": ["get", "icon"],
-        "icon-size": ["interpolate", ["linear"], ["zoom"], DOTS_MIN_ZOOM, 0.62, NAMES_MIN_ZOOM, 0.85, 19, 1],
+        // below zoom 15 only an open area's icons show (D144), smaller further out, under its markers' size
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 12, 0.3, DOTS_MIN_ZOOM, 0.62, NAMES_MIN_ZOOM, 0.85, 19, 1],
         "icon-padding": 1,
         "symbol-sort-key": ["get", "rank"],
       },
       paint: { "icon-opacity": ["case", ["get", "dim"], 0.4, 1] },
-    }, beforeId);
+    };
+    this.map.addLayer({ ...icons, id: "store-icons", minzoom: DOTS_MIN_ZOOM, filter: OUTSIDE_FOCUS }, beforeId);
+    // D144: the open area's at any zoom, as many as fit (a big area holds thousands of shops)
+    this.map.addLayer({ ...icons, id: "store-icons-focus", filter: ["get", "focus"] }, beforeId);
     this.map.addLayer({
       id: "store-names", type: "symbol", source: SOURCE, minzoom: NAMES_MIN_ZOOM,
       filter: ["!", ["get", "dim"]],
@@ -78,8 +86,8 @@ export class StoreDots {
                "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": COLORS.ink, "circle-stroke-width": 2.5 },
     }, beforeId);
     // On top of the base map's labels, so shop names win against street names; the chosen trade sorts first
-    this.map.addLayer({
-      id: "shop-labels", type: "symbol", source: LABEL_SOURCE, minzoom: LABELS_MIN_ZOOM,
+    const markers = {
+      type: "symbol", source: LABEL_SOURCE,
       layout: {
         "icon-image": ["get", "icon"], "icon-offset": ICON_SHIFT,
         "text-field": ["step", ["zoom"], "", MAIN_NAMES_ZOOM, ["get", "label"]], "text-font": ["Noto Sans Medium"], "text-size": LABEL_TEXT_PX,
@@ -88,12 +96,24 @@ export class StoreDots {
         "symbol-sort-key": ["get", "order"],
       },
       paint: { "text-color": COLORS.ink, "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
-    });
+    };
+    this.map.addLayer({ ...markers, id: "shop-labels", minzoom: LABELS_MIN_ZOOM, filter: OUTSIDE_FOCUS });
+    // D144: in the open area every marker shows at any zoom, named where the name fits; below zoom 14 they shrink, so
+    // a dense area (역삼1동: 545 café buildings) reads as dots, not a dark patch. There a building shows its first marker
+    // only (the chosen trade's, when it has one): a stack would sit hundreds of metres off its building, and MapLibre
+    // scales icon-offset by icon-size while the name and the hit test (app.js storeDotAt) keep the full step.
+    // Under "shop-labels": the map places the upper layer first, so the markers outside the area keep their places.
+    // On top, the open area's white markers and names took red markers' places just outside it (Review Focus 2's
+    // rule: a white marker never displaces a red one). Its own markers show anyway (icon-allow-overlap).
+    const firstOnlyBelow14 = ["any", [">=", ["zoom"], LABELS_MIN_ZOOM], ["==", ["get", "shift"], 0]];
+    this.map.addLayer({ ...markers, id: "shop-labels-focus", filter: ["all", ["get", "focus"], firstOnlyBelow14],
+      layout: { ...markers.layout, "icon-allow-overlap": true, "text-field": ["get", "label"],
+                "icon-size": ["interpolate", ["linear"], ["zoom"], 12, 0.4, 13, 0.5, LABELS_MIN_ZOOM, 1] } }, "shop-labels");
     // While simulating, the chosen trade's shops outside the 5-minute walk: a small hollow ring each (setWalkArea)
     this.map.addLayer({
       id: "shop-outside", type: "circle", source: LABEL_SOURCE, minzoom: LABELS_MIN_ZOOM, layout: { visibility: "none" },
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 15, 2.5, 18, 3.5], "circle-color": "#ffffff",
-               "circle-stroke-color": COLORS.brand, "circle-stroke-width": 1.5, "circle-stroke-opacity": 0.7 },
+               "circle-stroke-color": COLORS.accent, "circle-stroke-width": 1.5, "circle-stroke-opacity": 0.7 },
     }, beforeId);
   }
 
@@ -101,17 +121,26 @@ export class StoreDots {
   // read as noise, so the chosen trade keeps its markers only inside; outside they shrink to hollow rings.
   setWalkArea(polygon) {
     const mainTrade = ["==", ["get", "order"], 0];
-    this.map.setFilter("shop-labels", polygon ? ["any", ["!", mainTrade], ["within", polygon]] : null);
+    const inWalk = ["any", ["!", mainTrade], ["within", polygon]];
+    this.map.setFilter("shop-labels", polygon ? ["all", OUTSIDE_FOCUS, inWalk] : OUTSIDE_FOCUS);
     this.map.setFilter("shop-outside", polygon ? ["all", mainTrade, ["!", ["within", polygon]]] : null);
     this.map.setLayoutProperty("shop-outside", "visibility", polygon ? "visible" : "none");
   }
 
+  // Whether the type icons (active) and the markers (streetLevel) show: from their zoom, and at any zoom in an open area
   get active() {
-    return this.map.getZoom() >= DOTS_MIN_ZOOM;
+    return this.map.getZoom() >= DOTS_MIN_ZOOM || this.focusCode !== null;
   }
 
   get streetLevel() {
-    return this.map.getZoom() >= LABELS_MIN_ZOOM;
+    return this.map.getZoom() >= LABELS_MIN_ZOOM || this.focusCode !== null;
+  }
+
+  // The open area (its code, or null): its buildings go on the focus layers (D144)
+  setFocusArea(code) {
+    this.focusCode = code;
+    this.map.setLayerZoomRange("store-selected", code ? 0 : LABELS_MIN_ZOOM, 24);   // a card's ring too, at any zoom
+    this.draw();
   }
 
   // Whether the area on screen needs its 구 files: for the gray dots, or for the markers of a chosen kind
@@ -193,17 +222,19 @@ export class StoreDots {
     for (const code of this.shownCodes) {
       const file = this.files.get(code);
       if (!file) continue;
-      const { group, sub, name } = file.columns;
+      const { group, sub, name, unit } = file.columns;
       file.buildings.forEach((building, index) => {
         const id = this.drawn.length;
         const geometry = { type: "Point", coordinates: [building.lng, building.lat] };
+        // in the open area when any of the feature's own stores is: a building point can hold two areas' stores
+        const inFocus = (rows) => rows.some((row) => unit[row] === this.focusCode);
         let markers = 0;                         // on one point, a second marker would collide with the first and vanish
         for (const kind of kinds) {
           const rows = building.rows.filter((row) => kind.subtypes.has(sub[row]));
           if (!rows.length) continue;
           labels.push({ type: "Feature", geometry, properties: {
             building: id, icon: kind.icon, order: kind.order, label: shopLabel(rows.map((row) => name[row])),
-            shift: markers * MARKER_STEP_PX } });
+            shift: markers * MARKER_STEP_PX, focus: inFocus(rows) } });
           markers += 1;
         }
         const others = building.rows.filter((row) => !this.isMarked(sub[row]) && this.visibleGroups.has(group[row]));
@@ -212,7 +243,7 @@ export class StoreDots {
           const top = mostCommon(others.map((row) => group[row]));
           const first = others.find((row) => group[row] === top);
           dots.push({ type: "Feature", id, geometry, properties: {
-            building: id, count: others.length, dim: faded, rank: -others.length,
+            building: id, count: others.length, dim: faded, rank: -others.length, focus: inFocus(others),
             icon: markerImageId("group", this.meta.groups[top].key),
             label: shopLabel([name[first], ...others.filter((row) => row !== first).map((row) => name[row])]) } });
         }

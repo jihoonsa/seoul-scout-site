@@ -1,40 +1,33 @@
-/* Seoul Scout: an ink atlas with instrument readouts (design/DESIGN.md, D75).
-   A quiet ink map on a neutral ground; white surfaces divided by ink rules; lime with a gradient for what we point
-   out, sky blue for the map views' data (D111, the team note). Colors have one meaning each, the same as colors.js and
-   map-style.js (change them together):
-   lime = you, our suggestions and good for a founder · sky blue = the map's data · red = risk only · gray = average, no data
-   blue = people · violet = cost · ink = text, rules and what you selected. Statuses always come with an icon and a word. */
+﻿/* Seoul Scout: an Apple-like look (D140). White glass cards over a quiet map, near-black text and actions, pill buttons,
+   Pretendard only. Colors have one meaning each, the same as colors.js and map-style.js (change them together):
+   near-black = text, actions, the chosen type's shops, your shop and good for a founder · sky blue = the map's data and
+   the chosen area's figures · red = risk only · gray = average, no data · violet = cost. Statuses always come with an icon and a word. */
 
 :root {
-  --text: #141517;                     /* ink: text, rules of floating boxes, the selected outline */
-  --secondary: #4b4e52;                /* ink-2: secondary text and labels */
-  --tertiary: #6a6d71;                 /* ink-3: placeholders and fine print only */
-  --separator: #dcddd9;                /* rule: hairlines inside a panel */
-  --fill: #eeefec;                     /* quiet buttons and tracks */
+  --text: #1d1d1f;                     /* near-black: text, actions, the selected outline */
+  --secondary: #6e6e73;                /* secondary text and labels */
+  --tertiary: #6e6e73;                 /* placeholders and fine print only */
+  --separator: #d2d2d7;                /* hairlines inside a panel */
+  --fill: #e8e8ed;                     /* quiet buttons and tracks */
   --paper: #ffffff;                    /* every surface: panels, boxes, inputs */
   --ground: #f4f5f3;                   /* behind the map and outside Seoul */
-  --brand: #a3e635;                    /* lime (D111): fills, always with ink on them (12.1:1): pins, buttons */
-  --brand-gradient: linear-gradient(135deg, #d9f99d, #a3e635 55%, #84cc16);   /* the signature: primary buttons, pins, the verdict's rule */
-  --brand-line: #65a30d;               /* lime marks and lines on white (3.1:1): chart highlights, your shop, outlines */
-  --brand-strong: #4d7c0f;
-  --brand-text: #4d7c0f;               /* lime text and links (5.0:1) */
-  --brand-soft: rgba(132, 204, 22, 0.16);
   --map: #0284c7;                      /* sky blue: the map views' data (colors.js COLORS.map) */
   --wash-2: #86c5ea;                   /* the missing part of a meter; far fewer shops on the map (colors.js GAP_STYLE) */
   --wash-1: #dceefa;
+  --map-strong: #0369a1;                /* a darker blue where it must stand out from --map beside it (colors.js has none: used in CSS only) */
   --wash-3: #5aacdf;                   /* home map only: worth a look for 2+ trades (colors.js SUGGESTED_STYLE) */
-  --accent: var(--brand-text);         /* every link and quiet button */
-  --accent-soft: var(--brand-soft);
-  --good: #65a30d;
-  --good-text: #4d7c0f;
-  --good-soft: rgba(132, 204, 22, 0.16);
+  --accent: #1d1d1f;                   /* buttons, the chosen type's markers, your shop (colors.js COLORS.accent) */
+  --accent-soft: rgba(29, 29, 31, 0.06);
+  --good: #1d1d1f;                     /* a good status: its ✓ and word in near-black */
+  --good-text: #1d1d1f;
+  --good-soft: rgba(29, 29, 31, 0.06);
   --risk: #d92d20;                     /* red, for risk only (D83) */
   --risk-text: #b42318;
   --risk-soft: rgba(217, 45, 32, 0.1);
   --neutral: #8a8d91;
   --neutral-text: #5b5f64;
   --neutral-soft: rgba(138, 141, 145, 0.14);
-  --ink: #141517;
+  --ink: #1d1d1f;
   --typical: #d5d7d2;                  /* the usual Seoul shop or area, hatched beside this one's ink bar */
   --typical-line: #a9ada6;             /* the hatch's stripes and edge: dark enough to read beside an ink bar */
   --hatch: repeating-linear-gradient(135deg, var(--typical-line) 0 1.5px, #f4f5f3 1.5px 4px);
@@ -42,12 +35,14 @@
   --green-soft: var(--good-soft);
   --red: var(--risk-text);
   --red-soft: var(--risk-soft);
-  --radius: 3px;
-  --radius-small: 3px;
-  --shadow: 0 8px 24px rgba(20, 21, 23, 0.14);   /* popovers only: search results, store card, dialogs */
+  --radius: 20px;
+  --radius-small: 12px;
+  --pill: 980px;
+  --glass: rgba(255, 255, 255, 0.8);    /* floating cards and the top bar: white glass */
+  --glass-blur: saturate(180%) blur(20px);
+  --shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
   --gap: 12px;
   --sans: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
-  --serif: "Gowun Batang", "Pretendard", "Malgun Gothic", serif;
   /* Type scale (DESIGN.md): nothing in a panel under 13 px, body 16 px */
   --text-xs: 13px;
   --text-sm: 14px;
@@ -59,16 +54,13 @@
   --text-hero: 88px;
 }
 
-/* Pretendard (SIL OFL 1.1, the project's own subsets, unmodified) for the interface and every number, and
-   Gowun Batang Bold (SIL OFL 1.1, subset by scripts/subset_font.py --names-only) for names; kept in vendor/ (D62, D75) */
+/* Pretendard (SIL OFL 1.1, the project's own subsets, unmodified) for the interface, the names and every number; kept in vendor/ (D62, D75) */
 @font-face { font-family: "Pretendard"; font-weight: 400; font-display: swap;
   src: url("vendor/pretendard/Pretendard-Regular.subset.woff2") format("woff2"); }
 @font-face { font-family: "Pretendard"; font-weight: 600; font-display: swap;
   src: url("vendor/pretendard/Pretendard-SemiBold.subset.woff2") format("woff2"); }
 @font-face { font-family: "Pretendard"; font-weight: 800; font-display: swap;
   src: url("vendor/pretendard/Pretendard-ExtraBold.subset.woff2") format("woff2"); }
-@font-face { font-family: "Gowun Batang"; font-weight: 700; font-display: swap;
-  src: url("vendor/gowun-batang/GowunBatang-Bold.subset.woff") format("woff"); }
 
 * { box-sizing: border-box; }
 
@@ -94,7 +86,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 }
 [hidden] { display: none !important; }
 
-.app { position: relative; width: 100vw; height: 100dvh; overflow: hidden; }
+.app { --bar-height: 56px; --side-width: 380px; position: relative; width: 100vw; height: 100dvh; overflow: hidden; }
 /* isolation: the pins' z-index (higher ranks on top) stays inside the map, under the boxes over it */
 .map { position: absolute; inset: 0; background: var(--ground); isolation: isolate; }
 .maplibregl-ctrl-attrib { font-size: 11px; }
@@ -104,37 +96,41 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
   border: 1.5px solid var(--ink); border-top: 0; background: none; color: var(--ink);
   font: 600 11px/1.5 var(--sans); padding: 0 4px; margin-bottom: 2px;
 }
+/* "Hold Ctrl and scroll to zoom the map", over the map inside a page (spec 4.3), in the app's typeface */
+.maplibregl-cooperative-gesture-screen { font-family: var(--sans); font-weight: 600; }
 
-/* Floating boxes over the map: white, a 1 px ink rule, no shadow */
+/* Floating cards over the map: white glass with a soft shadow */
 .card {
   position: absolute;
   z-index: 5;
-  background: var(--paper);
-  border: 1px solid var(--ink);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  border: 0;
   border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
 
-/* ---------- Top bar: brand, search, the trade menu (the bar's own layout is in the desktop block) ---------- */
+/* ---------- Top bar: brand, search, the trade menu (the bar's own layout is in "The map screen and the pages") ---------- */
 .brand-mark { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; }
 .mark { width: 28px; height: 28px; flex: none; display: block; }
-.brand { margin: 0; font: 700 18px/1.1 var(--serif); letter-spacing: -0.01em; color: var(--text); white-space: nowrap; }
+.brand { margin: 0; font: 800 18px/1.1 var(--sans); letter-spacing: -0.01em; color: var(--text); white-space: nowrap; }
 .pill-button {
-  border: 1px solid var(--ink); border-radius: var(--radius); padding: 5px 10px; background: var(--paper);
+  border: 0; border-radius: var(--pill); padding: 5px 14px; background: var(--fill);
   font-size: var(--text-xs); font-weight: 600; min-height: 32px; white-space: nowrap;
 }
-.pill-button:hover { background: var(--fill); }
+.pill-button:hover { background: var(--separator); }
 .help-button { min-width: 32px; }
 
 .search-box { position: relative; }
 .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); display: flex; color: var(--text); }
 .search-box input {
-  width: 100%; height: 38px; border: 1px solid var(--ink); border-radius: var(--radius); padding: 0 12px 0 36px;
-  background: var(--paper); font: inherit; font-size: var(--text-md); color: var(--text);
+  width: 100%; height: 38px; border: 0; border-radius: var(--pill); padding: 0 12px 0 36px;
+  background: var(--fill); font: inherit; font-size: var(--text-md); color: var(--text);
 }
 .search-box input::placeholder { color: var(--tertiary); }
 .search-results {
   position: absolute; left: 0; right: 0; top: calc(100% + 6px); margin: 0; padding: 6px; list-style: none;
-  background: #fff; border: 1px solid var(--ink); border-radius: var(--radius); box-shadow: var(--shadow); z-index: 6;
+  background: var(--glass); backdrop-filter: var(--glass-blur); border: 0; border-radius: var(--radius); box-shadow: var(--shadow); z-index: 6;
   max-height: 300px; overflow-y: auto;
 }
 .search-results button {
@@ -158,51 +154,47 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .text-button:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* The bar's dropdown buttons (D83): bordered, with a chevron that turns while the menu is open */
 .bar-button, .layer-button {
-  display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border: 1px solid var(--ink);
-  border-radius: var(--radius); background: var(--paper); font-size: var(--text-sm); font-weight: 600; white-space: nowrap;
+  display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 0;
+  border-radius: var(--pill); background: var(--fill); font-size: var(--text-sm); font-weight: 600; white-space: nowrap;
   text-align: left; cursor: pointer;
 }
-.bar-button:hover, .layer-button:hover { background: var(--fill); }
+.bar-button:hover, .layer-button:hover { background: var(--separator); }
 .bar-button:disabled { cursor: default; }
 .bar-button:empty, .layer-button:empty { visibility: hidden; }   /* before the labels are drawn: no empty boxes, and the bar keeps its places */
 .bar-button .icon { margin-right: 0; }
-/* The trade menu's button: with no trade, it asks for one on a lime fill (ink on lime, D111); a chosen trade, or the
-   customer map, is bold with a lime underline (top bar design 5.2, D135) */
-.trade-menu-button.empty { background: var(--brand-gradient); border-color: var(--brand-line); }
-.trade-menu-button.empty:hover { background: var(--brand); }
+/* The trade menu's button: with no trade, it asks for one as a near-black pill; a chosen trade, or the
+   customer map, is bold with a near-black underline (top bar design 5.2, D135, D140) */
+.trade-menu-button.empty { background: var(--accent); color: #fff; }
+.trade-menu-button.empty:hover { background: #000; }
 .trade-menu-button.chosen { font-weight: 800; }
 .trade-menu-button.chosen .trade-name {
-  text-decoration: underline var(--brand-line) 3px; text-underline-offset: 6px;
+  text-decoration: underline var(--accent) 3px; text-underline-offset: 6px;
 }
 /* D136: the × beside a chosen trade starts over; bordered like the bar's buttons so it is easy to find */
 .trade-bar-item { display: flex; align-items: center; gap: 4px; }
-.icon-button.trade-clear { width: 36px; height: 36px; border-color: var(--ink); background: var(--paper); font-size: 22px; }
-.icon-button.trade-clear:hover { background: var(--fill); }
+.icon-button.trade-clear { width: 36px; height: 36px; border-radius: var(--pill); background: var(--fill); font-size: 22px; }
+.icon-button.trade-clear:hover { background: var(--separator); }
 /* The map's count: how many areas we point out for the chosen trade, as a big green figure */
 
-/* ---------- Sheet: one white surface, divided by rules ---------- */
-.sheet {
-  max-height: calc(100dvh - 32px); padding: 24px 24px 16px; overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.sheet-handle { display: none; }
-.sheet-title { margin: 0; font: 700 var(--text-xl)/1.2 var(--serif); letter-spacing: -0.01em; }
-/* D129: the start question's blank, a business type menu on the lime fill of the top bar's empty menu button */
+/* ---------- Sheet: the answer, divided by rules (where it sits: "The map screen and the pages" below) ---------- */
+.sheet-title { margin: 0; font: 800 var(--text-xl)/1.2 var(--sans); letter-spacing: -0.01em; }
+/* D129: the start question's blank, a business type menu on a quiet pill */
 .start-question { line-height: 1.5; }
 .start-trade {
-  field-sizing: content; max-width: 100%; padding: 0 6px; border: 1px solid var(--brand-line); border-radius: 6px;
-  background: var(--brand-gradient); color: var(--ink); font: inherit; cursor: pointer;
+  field-sizing: content; max-width: 100%; padding: 0 10px; border: 0; border-radius: var(--pill);
+  background: var(--fill); color: var(--ink); font: inherit; cursor: pointer;
 }
-.start-trade:hover { background: var(--brand); }
+.start-trade:hover { background: var(--separator); }
 .sheet-subtitle { margin: 4px 0 0; font-size: var(--text-sm); color: var(--secondary); }
 .data-line { margin: 6px 0 0; font-size: var(--text-xs); color: var(--secondary); line-height: 1.45; }   /* D95: replaces the reference box */
-.sheet-header { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+/* every title starts at the card's left edge, its back button above it */
+.sheet-header { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
 .sheet-heading { flex: 1; min-width: 0; }
 .icon-button {
-  border: 1px solid transparent; width: 32px; height: 32px; border-radius: var(--radius); background: none; font-size: 20px; line-height: 1;
+  border: 1px solid transparent; width: 32px; height: 32px; border-radius: var(--pill); background: none; font-size: 20px; line-height: 1;
   display: inline-grid; place-items: center; flex: none; color: var(--text);
 }
-.icon-button:hover { border-color: var(--ink); }
+.icon-button:hover { background: var(--fill); }
 
 .steps { margin: 18px 0; padding: 0; list-style: none; display: grid; gap: 16px; }
 .steps li { display: flex; gap: 12px; }
@@ -217,7 +209,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .callout { margin: 0 0 16px; font-size: var(--text-sm); line-height: 1.6; color: var(--text); }
 .callout .status { margin-right: 6px; }
 
-/* The candidate list: ruled rows numbered like the pins on the map */
+/* Lists of areas (the overview's leads, the wishlist's matches): ruled rows, numbered */
 .place-list { display: grid; border-top: 1px solid var(--ink); counter-reset: place; }
 .place-card {
   position: relative; text-align: left; border: 0; border-bottom: 1px solid var(--separator); border-radius: 0;
@@ -225,16 +217,16 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 }
 .place-card::before {
   counter-increment: place; content: counter(place, decimal-leading-zero); position: absolute; left: 8px; top: 13px;
-  font-size: 22px; font-weight: 800; letter-spacing: -0.04em; color: var(--brand-text);
+  font-size: 22px; font-weight: 800; letter-spacing: -0.04em; color: var(--text);
 }
 .place-card.lead::before { counter-increment: none; content: attr(data-rank); }   /* the area's pin number (app.js leadList) */
 .place-card:hover { background: var(--ground); }
-.place-name { font: 700 19px/1.3 var(--serif); }
+.place-name { font: 800 19px/1.3 var(--sans); }
 .place-gu { font: 400 var(--text-xs) var(--sans); color: var(--secondary); margin-left: 4px; }
 .place-line { font-size: var(--text-sm); color: var(--secondary); }
 .badge {
-  display: inline-block; justify-self: start; padding: 1px 7px; border: 1px solid var(--brand-text); border-radius: 2px;
-  background: none; color: var(--brand-text); font-size: var(--text-xs); font-weight: 600; white-space: nowrap;
+  display: inline-block; justify-self: start; padding: 1px 7px; border: 1px solid var(--text); border-radius: 2px;
+  background: none; color: var(--text); font-size: var(--text-xs); font-weight: 600; white-space: nowrap;
 }
 
 .mini-stats { display: grid; grid-template-columns: 1fr 1fr; margin-top: 16px; border-top: 1px solid var(--ink); }
@@ -246,7 +238,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .section { padding: 16px 0; border-top: 1px solid var(--separator); }
 .section:first-of-type { border-top: 0; }
 .section-title { margin: 0 0 8px; font-size: var(--text-xs); font-weight: 600; color: var(--secondary); text-transform: uppercase; letter-spacing: 0.04em; }
-.eyebrow { margin: 0 0 6px; font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.12em; color: var(--brand-text); }
+.eyebrow { margin: 0 0 6px; font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.12em; color: var(--text); }
 /* The report: one idea per section, a plain headline first, then a picture and the number (D69); sections are
    divided by ink rules on one white surface, not stacked as cards (D75) */
 .box { margin: 0; padding: 20px 0 22px; background: none; border: 0; border-top: 1px solid var(--ink); border-radius: 0; }
@@ -261,24 +253,26 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .fine-print { margin: 10px 0 0; font-size: var(--text-xs); color: var(--secondary); line-height: 1.5; }
 .subhead { margin: 14px 0 6px; font-size: var(--text-xs); color: var(--secondary); }
 
-/* The report header: breadcrumb, the area's name large in Gowun Batang, its romanized name like an atlas index (D75) */
-.kicker { margin: 4px 0 6px; font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.12em; color: var(--brand-text); }
+/* The report header: breadcrumb, the area's name large, its romanized name like an atlas index (D75) */
+.kicker { margin: 4px 0 6px; font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.12em; color: var(--text); }
 .kicker:empty { display: none; }
 .report-title { font-size: var(--text-title); line-height: 1.05; letter-spacing: -0.02em; }
 .sheet-romanized { margin-right: 8px; font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text); }
-.sheet-header > .icon-button { margin-top: 2px; border-color: var(--ink); }
-.sheet-header > .icon-button:hover { background: var(--fill); }
-/* the report's back button gets its own row, so the large name lines up with the readout below it */
-.sheet-header:has(.report-title) { flex-direction: column; gap: 12px; }
-/* desktop: every panel title starts at the panel's left edge, its back button above it */
-@media (min-width: 901px) { .sheet-header { flex-direction: column; gap: 12px; } }
+.sheet-header > .icon-button { margin-top: 2px; background: var(--fill); }
+.sheet-header > .icon-button:hover { background: var(--separator); }
+/* a page's Back says where it goes: "← Back to the map" or "← Back" (D143) */
+.back-button {
+  min-height: 36px; padding: 6px 14px; border: 0; border-radius: var(--pill); background: var(--fill);
+  font-size: var(--text-sm); font-weight: 600; color: var(--text);
+}
+.back-button:hover { background: var(--separator); }
 
 /* The readout (D75): a hero figure, then a 2 x 2 grid of instrument cells divided by ink rules */
 .readout { margin: 4px 0 20px; border-top: 2px solid var(--ink); }
 .hero { padding: 18px 0 18px; border-bottom: 1px solid var(--ink); }
 .cell-label { margin: 0 0 6px; font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.04em; color: var(--secondary); }
 .hero-figure {
-  margin: 0; font-size: var(--text-hero); font-weight: 800; line-height: 0.9; letter-spacing: -0.06em; color: var(--brand-text);
+  margin: 0; font-size: var(--text-hero); font-weight: 800; line-height: 0.9; letter-spacing: -0.06em; color: var(--map);
 }
 .hero-figure small { font-size: 0.5em; letter-spacing: 0; margin-left: 2px; }
 /* the figure with its two keyed values beside it; the bar pair runs under both */
@@ -298,14 +292,14 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .spread-usual { position: absolute; top: 0; bottom: 0; left: 33.33%; width: 33.34%; background: var(--hatch); box-shadow: inset 0 0 0 1px var(--typical-line); }
 .spread i {
   position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%);
-  background: var(--brand); box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--ink);
+  background: var(--map); box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--ink);
 }
 .spread-ends { display: flex; justify-content: space-between; margin: 4px 0 0; font-size: var(--text-xs); color: var(--tertiary); }
 .figure-quiet { color: var(--secondary); }
 /* the busiest-time cell: each time of day's share of sales, the busiest in green */
 .time-strip { display: flex; align-items: flex-end; gap: 3px; height: 28px; margin-top: 10px; }
 .time-strip i { flex: 1; background: var(--ink); }
-.time-strip i.top { background: var(--brand-line); }
+.time-strip i.top { background: var(--map); }
 .cells { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--ink); }
 .cell { min-width: 0; padding: 16px 16px 16px 0; }
 .cell:nth-child(even) { padding: 16px 0 16px 16px; border-left: 1px solid var(--ink); }
@@ -385,15 +379,15 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .actions { display: flex; gap: 8px; padding-top: 4px; }
 .actions + .actions { padding-top: 8px; }
 .primary-button, .secondary-button {
-  flex: 1; min-height: 48px; border: 1px solid var(--ink); border-radius: var(--radius); padding: 11px 12px;
+  flex: 1; min-height: 48px; border: 0; border-radius: var(--pill); padding: 11px 12px;
   font-size: var(--text-md); font-weight: 600;
 }
-.primary-button { background: var(--brand-gradient); border-color: var(--brand-line); color: var(--ink); }   /* D111: ink on lime */
-.primary-button:hover { background: var(--brand); }
+.primary-button { background: var(--accent); color: #fff; }   /* D140: white on near-black */
+.primary-button:hover { background: #000; }
 .primary-button.small { width: 100%; min-height: 40px; margin-top: 10px; padding: 9px 10px; font-size: var(--text-sm); }
-.secondary-button { background: #fff; color: var(--text); }
-.secondary-button:hover { background: var(--fill); }
-.secondary-button:disabled { background: var(--fill); border-color: var(--separator); color: var(--tertiary); cursor: default; }
+.secondary-button { background: var(--fill); color: var(--text); }
+.secondary-button:hover { background: var(--separator); }
+.secondary-button:disabled { background: var(--fill); color: var(--tertiary); cursor: default; }
 
 .more { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--ink); }
 .more summary { cursor: pointer; font-size: var(--text-sm); color: var(--accent); font-weight: 600; }
@@ -407,7 +401,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 /* ---------- The bar's menus: the trade menu and the map view menu (bar-menu.js) ---------- */
 .bar-item { position: relative; flex: none; }
 .bar-menu {
-  position: absolute; z-index: 9; top: calc(100% + 6px); padding: 6px; background: var(--paper); border: 1px solid var(--ink);
+  position: absolute; z-index: 9; top: calc(100% + 6px); padding: 6px; background: var(--glass); backdrop-filter: var(--glass-blur); border: 0;
   border-radius: var(--radius); box-shadow: var(--shadow); overflow-y: auto;
 }
 .trade-menu { left: 0; }
@@ -415,12 +409,11 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .layer-chevron { margin-left: auto; flex: none; display: flex; transition: transform 0.15s; }
 [aria-expanded="true"] > .layer-chevron { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .layer-chevron { transition: none; } }
-.layer-icon { display: flex; flex: none; color: var(--brand-text); }
+.layer-icon { display: flex; flex: none; color: var(--text); }
 .layer-options { display: grid; }
 .layer-options:empty { display: none; }
 .layer-menu .dot-filters { padding: 4px; }
 .layer-options:not(:empty) + .dot-filters { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--separator); }
-.layer-zoom-note { margin: 4px; font-size: var(--text-sm); color: var(--secondary); }
 /* inside the menu, which scrolls, the kind search's results push the menu longer instead of floating over its edge */
 .layer-menu .extra-results { position: static; margin-top: 4px; box-shadow: none; }
 .trade-groups { display: grid; grid-template-columns: repeat(3, max-content); gap: 4px 16px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--separator); }
@@ -431,21 +424,20 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .menu-group-title { margin: 4px 10px 4px; font-size: var(--text-xs); font-weight: 600; color: var(--secondary); }
 .trade-item { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .trade-item .icon { margin-right: 0; }
-.trade-item.on { background: var(--brand); color: var(--text); }
-.trade-item.on:hover { background: var(--brand); }
+.trade-item.on { background: var(--fill); color: var(--text); font-weight: 800; }
+.trade-item.on:hover { background: var(--fill); }
 .trade-item.on::after { color: var(--text); margin-left: auto; }
 .menu-item { border: 0; background: none; text-align: left; padding: 9px 10px; border-radius: 2px; font-size: var(--text-sm); }
 .menu-item:hover { background: var(--fill); }
 .menu-item.on { color: var(--text); font-weight: 800; }
-.menu-item.on::after { content: " ✓"; color: var(--brand-text); }
+.menu-item.on::after { content: " ✓"; color: var(--text); }
 /* The legend: a sentence, the colours the map draws, a few words under them (D69) */
 .legend-title { margin: 0 0 8px; color: var(--text); font-weight: 600; }
-/* The map headline (D95): the finding in bold, then the colour bar with its two ends, then the chosen area. It is the
-   panel's first block, off the map, parted from the report by a rule (D127) */
+/* The map headline (D95): the finding in bold, then the colour bar with its two ends, then the chosen area. On the map
+   screen it is the floating card's first block, parted from the view by a rule (D127); on a page, the band's colour key */
 .map-headline { margin: 0 0 20px; padding-bottom: 16px; border-bottom: 1px solid var(--ink); font-size: var(--text-sm); color: var(--secondary); }
 .mh-top { display: flex; align-items: flex-start; gap: 8px; }
 .mh-finding { flex: 1; margin: 0; font-size: var(--text-md); font-weight: 700; line-height: 1.35; color: var(--text); }
-.mh-more { display: none; flex: none; place-items: center; width: 32px; height: 32px; border: 1px solid var(--ink); border-radius: var(--radius); background: #fff; font-size: 16px; }
 .mh-read { margin-top: 8px; }
 .mh-key { margin: 0 0 6px; color: var(--text); font-weight: 600; }
 .mh-read .legend-bar, .mh-read .legend-words { max-width: 320px; }
@@ -481,13 +473,13 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 }
 .chip .check { margin-right: 5px; font-size: 11px; color: var(--tertiary); }
 .chip.on { color: var(--text); font-weight: 600; border-color: var(--ink); }
-.chip.on .check { color: var(--brand-text); }
+.chip.on .check { color: var(--text); }
 .chip:disabled { opacity: 0.45; cursor: default; }
 .dot-key { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4px 0 8px; vertical-align: 0; }
 .dot-key:first-child { margin-left: 0; }
 .dot-key.store { background: #5c636a; }
 .dot-key.muted { background: #c4c4c9; }
-.dot-key.outside { background: #fff; box-shadow: inset 0 0 0 1.5px rgba(101, 163, 13, 0.7); }   /* store-dots.js shop-outside */
+.dot-key.outside { background: #fff; box-shadow: inset 0 0 0 1.5px rgba(29, 29, 31, 0.7); }   /* store-dots.js shop-outside */
 /* the legend's 가게 section (D71): the map's own markers */
 .legend-shops { padding: 8px 6px 6px; margin-top: 6px; border-top: 1px solid var(--separator); font-size: var(--text-sm); color: var(--secondary); }
 .legend-shops ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 5px; }
@@ -511,7 +503,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .extra-search-box input:disabled { background: var(--fill); }
 .extra-results {
   position: absolute; z-index: 6; left: 0; right: 0; top: calc(100% + 4px); padding: 4px; background: #fff;
-  border: 1px solid var(--ink); border-radius: var(--radius); box-shadow: var(--shadow); max-height: 300px; overflow-y: auto;
+  border: 0; border-radius: var(--radius); box-shadow: var(--shadow); max-height: 300px; overflow-y: auto;
 }
 .extra-results button {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: 2px; background: none;
@@ -537,7 +529,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
   font-size: var(--text-xs); font-weight: 600; white-space: nowrap;
 }
 .pin-dot {
-  flex: none; width: 15px; height: 15px; margin-right: 4px; border-radius: 50%; background: var(--brand-gradient);
+  flex: none; width: 15px; height: 15px; margin-right: 4px; border-radius: 50%; background: var(--accent);
   box-shadow: 0 0 0 2.5px #fff, 0 0 0 3.5px var(--ink);
 }
 .pin-rank {
@@ -548,10 +540,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
   padding: 1px 6px 1px 5px; background: rgba(255, 255, 255, 0.92); border: 1px solid var(--ink); border-left: 0;
   border-radius: 0 2px 2px 0; line-height: 16px;
 }
-.pin-star { margin-left: 3px; color: var(--brand-text); }
 .pin.compact .pin-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); border: 0; padding: 0; }
 .pin.compact .pin-rank { border-radius: 2px; }
-/* a pin by the panel's edge reads leftwards (name, rank, dot), its dot still on the neighbourhood's centre (app.js flipPins) */
+/* a pin by the map's right edge reads leftwards (name, rank, dot), its dot still on the neighbourhood's centre (app.js flipPins) */
 .pin.flip { flex-direction: row-reverse; transform: translateX(calc(-100% + 19px)); }
 .pin.flip .pin-dot { margin: 0 0 0 4px; }
 .pin.flip .pin-rank { border-radius: 0 2px 2px 0; }
@@ -565,10 +556,33 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .pin.merged .pin-rank { visibility: hidden; }
 .pin-rank { white-space: nowrap; }
 /* the shops missing against similar areas, the idea itself, in green beside the name */
-.pin-missing { margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--separator); color: var(--brand-text); font-weight: 800; }
+.pin-missing { margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--separator); color: var(--text); font-weight: 800; }
 .legend-extra .pin-missing { margin: 0 4px 0 0; padding: 0; border: 0; }
 .pin:hover .pin-name { background: #fff; text-decoration: underline; text-underline-offset: 2px; }
-.pin:hover .pin-dot { background: var(--brand-line); }
+.pin:hover .pin-dot { background: #000; }
+
+/* A trade's areas worth a look (D145): a dot on the area's centre, a thin line and a small glass card with the rank, the
+   name and the shop counts. The marker is the dot's point; app.js placeMiniCards moves the card and draws the line. */
+.mini-line { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.mini-line line { stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; }
+.mini-dot {
+  position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink);
+  box-shadow: 0 0 0 2px #fff; pointer-events: none;
+}
+.mini-card {
+  position: absolute; left: 0; top: 0; display: grid; grid-template-columns: auto auto; column-gap: 8px; align-items: center;
+  padding: 6px 12px 6px 8px; border: 0; border-radius: var(--radius-small); background: var(--glass); backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow); font-family: var(--sans); font-size: var(--text-xs); line-height: 1.35; color: var(--text);
+  text-align: left; white-space: nowrap;
+}
+.mini-card:hover, .mini-card.lit { box-shadow: 0 0 0 2px var(--ink), var(--shadow); }   /* lit with its area's outline */
+.mini-rank {
+  flex: none; grid-row: span 2; padding: 2px 7px; border-radius: var(--pill); background: var(--ink); color: #fff;
+  font-size: var(--text-xs); font-weight: 800; line-height: 1.35; letter-spacing: 0.02em;
+}
+.mini-name { font-size: var(--text-sm); font-weight: 600; }
+.mini-gu { margin-left: 2px; font-size: var(--text-xs); font-weight: 400; color: var(--secondary); }
+.mini-count { color: var(--secondary); }
 
 .tooltip {
   position: absolute; left: 0; top: 0; z-index: 6; padding: 5px 9px; border-radius: var(--radius); background: var(--ink);
@@ -577,17 +591,21 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 
 .store-card {
   position: absolute; left: 0; top: 0; z-index: 7; width: 300px; padding: 14px 16px 12px; background: #fff;
-  border: 1px solid var(--ink); border-radius: var(--radius); box-shadow: var(--shadow);
+  border: 0; border-radius: var(--radius); box-shadow: var(--shadow);
+  /* never taller than the map's box (a page's band is 360 px high at the least): the floor list gives way */
+  display: flex; flex-direction: column; max-height: calc(100% - 16px);
 }
+.store-card > * { flex: none; }
+.store-card > .floor-list { flex-shrink: 1; min-height: 0; }
 .store-card::after {
   content: ""; position: absolute; left: var(--arrow-x, 50%); bottom: -8px; width: 14px; height: 14px; background: #fff;
   border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); transform: translateX(-50%) rotate(45deg);
 }
 .store-card.below::after { bottom: auto; top: -8px; border: 0; border-left: 1px solid var(--ink); border-top: 1px solid var(--ink); }
 .store-close { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; font-size: 17px; }
-.store-name { margin: 0 28px 4px 0; font-size: var(--text-md); font-weight: 700; line-height: 1.35; }
+.store-name { margin: 0 28px 0 0; font-size: var(--text-md); font-weight: 700; line-height: 1.35; }
 .store-type { margin: 0 0 6px; font-size: var(--text-xs); color: var(--secondary); }
-.store-meta { margin: 2px 0 0; font-size: var(--text-xs); color: var(--text); }
+.store-meta { margin: 4px 0 0; font-size: var(--text-xs); color: var(--text); }   /* the card is a flex column: no margins collapse */
 .building-count { margin: 8px 0 0; font-size: var(--text-xs); font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .building-count span { font-weight: 400; color: var(--secondary); }
 .building-count .badge { margin: 0; }
@@ -610,12 +628,12 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 
 /* in the top bar, once an area is added to compare */
 .compare-open {
-  flex: none; border: 1px solid var(--ink); border-radius: var(--radius); padding: 0 12px; min-height: 36px; white-space: nowrap;
+  flex: none; border: 0; border-radius: var(--pill); padding: 0 16px; min-height: 36px; white-space: nowrap;
   background: var(--ink); color: #fff; font-weight: 600; font-size: var(--text-sm);
 }
-.compare-open:hover { background: #2c2e31; }
+.compare-open:hover { background: #000; }
 .compare-dialog {
-  border: 1px solid var(--ink); border-radius: var(--radius); padding: 28px; width: min(720px, calc(100vw - 32px));
+  border: 0; border-radius: var(--radius); padding: 28px; width: min(720px, calc(100vw - 32px));
   box-shadow: var(--shadow); color: var(--text);
 }
 .compare-dialog::backdrop { background: rgba(20, 21, 23, 0.32); }
@@ -636,14 +654,14 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .about-points li::before { content: ""; position: absolute; left: 0; top: 0.72em; width: 10px; height: 1.5px; background: var(--ink); }
 /* the welcome's first line: who it is for and what it finds */
 .welcome-lead { margin: 4px 0 10px; font-size: 17px; font-weight: 600; line-height: 1.5; }
-.welcome-lead b, .help-dialog .sentence b { color: var(--brand-text); font-weight: 800; }
+.welcome-lead b, .help-dialog .sentence b { color: var(--text); font-weight: 800; }
 .sentence.quiet { font-size: var(--text-sm); color: var(--secondary); }
 .figure-source { margin: -2px 0 10px; font-size: var(--text-xs); color: var(--tertiary); }
 /* the home panel's lead: the finding the method rests on, numbers in green text */
 .home-insight { margin: 0 0 8px; font-size: 16.5px; font-weight: 600; line-height: 1.5; }
-.home-insight b { color: var(--brand-text); font-weight: 800; }
+.home-insight b { color: var(--text); font-weight: 800; }
 .home-example { margin: 16px 0 20px; padding: 14px 0 12px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); }
-.example-figure { margin: 0; font-size: var(--text-figure); font-weight: 800; line-height: 1; letter-spacing: -0.035em; color: var(--brand-text); }
+.example-figure { margin: 0; font-size: var(--text-figure); font-weight: 800; line-height: 1; letter-spacing: -0.035em; color: var(--map); }
 .example-figure small { font-size: 0.6em; letter-spacing: 0; margin-left: 1px; }
 .home-example .meter { height: 12px; margin-top: 12px; }
 .home-example .example-open { margin-top: 8px; }
@@ -665,19 +683,30 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
   border: 0; background: transparent; overflow: hidden; }
 .tour::backdrop { background: transparent; }
 .tour-dim { position: fixed; inset: 0; width: 100%; height: 100%; }
-/* white with an ink edge, like the pins' ring: green stays for suggestions */
+/* white with an ink edge, like the pins' ring */
 .tour-ring { position: fixed; border-radius: var(--radius); box-shadow: 0 0 0 3px #fff, 0 0 0 4px var(--ink); pointer-events: none; }
-.tour-card { position: fixed; width: min(360px, calc(100vw - 32px)); padding: 22px; border: 1px solid var(--ink); border-radius: var(--radius);
+.tour-card { position: fixed; width: min(360px, calc(100vw - 32px)); padding: 22px; border: 0; border-radius: var(--radius);
   background: var(--paper); box-shadow: var(--shadow); color: var(--text); }
-.tour-count { margin: 0 0 8px; font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.12em; color: var(--brand-text); }
-.tour-title { margin: 0 36px 8px 0; font: 700 22px/1.3 var(--serif); }
+.tour-count { margin: 0 0 8px; font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.12em; color: var(--text); }
+.tour-title { margin: 0 36px 8px 0; font: 800 22px/1.3 var(--sans); }
 .tour-body { margin: 0 0 16px; font-size: var(--text-md); line-height: 1.55; }
-.compare-table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: var(--text-sm); }
-.compare-table th, .compare-table td { padding: 10px 8px; border-bottom: 1px solid var(--separator); text-align: right; }
-.compare-table thead th { font: 700 var(--text-md) var(--serif); border-bottom: 1px solid var(--ink); }
-.compare-table th[scope="row"] { text-align: left; font-weight: 400; color: var(--secondary); }
-.compare-table .remove { width: 28px; height: 28px; font-size: var(--text-lg); line-height: 1; margin-left: 6px; vertical-align: 1px;
-  border-color: var(--separator); }   /* round 5: an 8 px glyph read as decoration, not a button */
+/* The compare page (D146): the row names, then a column per area. Each column and the names take the grid's rows
+   (subgrid), so the same card lines up across the columns whatever the sentences' length. */
+.compare-grid {
+  display: grid; grid-template-columns: minmax(140px, 0.6fr) repeat(var(--columns), 1fr); grid-template-rows: repeat(var(--rows), auto);
+  column-gap: 12px; margin: 16px 0;
+}
+.compare-names, .compare-col { display: grid; grid-row: 1 / span var(--rows); grid-template-rows: subgrid; min-width: 0; }
+.compare-head { display: grid; grid-template-columns: 1fr auto; align-items: start; align-content: start; gap: 2px 8px; padding-bottom: 12px; border-bottom: 1px solid var(--ink); }
+.compare-name { margin: 0; font: 800 var(--text-md) var(--sans); }
+.compare-gu { grid-column: 1; margin: 0; font-size: var(--text-sm); color: var(--secondary); }
+.compare-remove { grid-row: 1; grid-column: 2; }
+.compare-open-report { grid-column: 1 / -1; justify-self: start; margin-top: 8px; }
+.compare-rowname, .compare-cell { margin: 0; padding: 12px 0; border-bottom: 1px solid var(--separator); }
+.compare-rowname { font-size: var(--text-sm); font-weight: 600; color: var(--secondary); line-height: 1.35; }
+.compare-cell .kn-sentence { margin: 0 0 6px; }
+/* the compare page has no map, so the colour key that waits in the panel stays away */
+.app[data-view="page"] #sheet > .map-headline { display: none; }
 
 .error {
   position: absolute; z-index: 20; top: 16px; left: 50%; transform: translateX(-50%); max-width: 520px; margin: 0;
@@ -706,11 +735,11 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .funnel-bar { height: 14px; box-shadow: inset 0 0 0 1px var(--ink); }
 .funnel-bar.step-1 { background: var(--wash-1); }
 .funnel-bar.step-2 { background: var(--wash-2); }
-.funnel-bar.step-3 { background: var(--brand-line); }
+.funnel-bar.step-3 { background: var(--map-strong); }
 /* the robustness check under the funnel: a ruled line, its label in ink, the count in green */
 .check-line { margin: 10px 0 0; padding: 10px 0 0; border-top: 1px solid var(--rule); font-size: var(--text-sm); line-height: 1.5; }
 .check-line b:first-child { margin-right: 6px; font-size: var(--text-xs); letter-spacing: 0.04em; }
-.check-line b + b, .check-line b:not(:first-child) { color: var(--brand-text); }
+.check-line b + b, .check-line b:not(:first-child) { color: var(--text); }
 /* each step names itself above its bar; the detail on its own line, so it never wraps under the figure */
 .funnel-label { margin: 0 0 6px; font-size: var(--text-sm); }
 .funnel-label b { font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.02em; }
@@ -724,22 +753,21 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .trade-bar-name { font-size: var(--text-sm); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trade-bar-track { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .trade-bar-fill { position: relative; display: block; height: 12px; background: var(--wash-2); overflow: hidden;
-  outline: 1px solid var(--ink); outline-offset: -1px; }   /* an outline draws over the ★ part inside */
-.trade-bar-strong { position: absolute; left: 0; top: 0; bottom: 0; background: var(--brand-line); }
+  outline: 1px solid var(--ink); outline-offset: -1px; }   /* an outline draws over the darker part inside */
+.trade-bar-strong { position: absolute; left: 0; top: 0; bottom: 0; background: var(--map-strong); }
 .trade-bar-value { font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
-.trade-bar-value span { color: var(--brand-text); }
 .trade-bar .status { font-size: var(--text-xs); padding: 1px 7px 1px 5px; }
 .trade-tag {
-  display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--brand-text); border-radius: 2px; color: var(--brand-text);
+  display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--text); border-radius: 2px; color: var(--text);
   font-size: var(--text-xs); font-weight: 600; vertical-align: 1px;
 }
 .chip-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
-.trade-chip.suggested { border-color: var(--brand-line); color: var(--brand-text); }
+.trade-chip.suggested { border-color: var(--map); color: var(--text); }
 .box .trade-chip { padding: 7px 10px; font-size: var(--text-xs); }
 .color-key { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: var(--text-xs); color: var(--secondary); }
 .color-key b { color: var(--text); font-weight: 600; margin-right: 2px; }
 .color-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 2px; margin-right: 8px; vertical-align: -2px; }
-.swatch-brand { background: var(--brand-line); }
+.swatch-accent { background: var(--accent); }
 .swatch-map { background: var(--map); }
 .swatch-good { background: var(--good); }
 .swatch-risk { background: var(--risk); }
@@ -748,7 +776,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .swatch-land { background: linear-gradient(90deg, #f1f2ef 0 25%, #e1e2df 25% 50%, #eef2ec 50% 75%, #e9ebee 75%); box-shadow: inset 0 0 0 1px var(--separator); }   /* map-style.js LAND_USE (D84.1) */
 .legend-pin {
   display: inline-grid; place-items: center; width: 12px; height: 12px; margin: 0 6px 0 2px; border-radius: 50%;
-  background: var(--brand); color: transparent; font-size: 0; box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--ink); vertical-align: -1px;
+  background: var(--accent); color: transparent; font-size: 0; box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--ink); vertical-align: -1px;
 }
 .sentence.small { font-size: var(--text-sm); }
 
@@ -775,7 +803,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .gap-track span + span { box-shadow: inset 1px 0 0 rgba(20, 21, 23, 0.15); }
 .gap-track .marker { position: absolute; top: 50%; border-radius: 50%; transform: translate(-50%, -50%); }
 .gap-track .marker.before { width: 24px; height: 24px; box-shadow: inset 0 0 0 2.5px var(--ink); }
-.gap-track .marker.after { width: 12px; height: 12px; background: var(--brand-line); box-shadow: 0 0 0 2px #fff; }
+.gap-track .marker.after { width: 12px; height: 12px; background: var(--map-strong); box-shadow: 0 0 0 2px #fff; }
 .gap-scale { position: relative; height: 16px; margin-top: 4px; font-size: var(--text-xs); color: var(--tertiary); }
 .gap-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .gap-scale span:first-child { transform: none; }
@@ -783,13 +811,13 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .gap-keys { margin: 2px 0 0; font-size: var(--text-xs); color: var(--secondary); }
 .key-before, .key-after { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 0; vertical-align: -1px; }
 .key-before { box-shadow: inset 0 0 0 2px var(--ink); }
-.key-after { background: var(--brand-line); margin-left: 10px; }
+.key-after { background: var(--map-strong); margin-left: 10px; }
 .range-bar { margin: 22px 0 8px; }
 .range-track { position: relative; height: 14px; background: var(--fill); }
-.range-fill { position: absolute; top: 0; bottom: 0; background: rgba(132, 204, 22, 0.35); }   /* light lime: the range; the dark lime dot is the likeliest */
+.range-fill { position: absolute; top: 0; bottom: 0; background: rgba(2, 132, 199, 0.25); }   /* light blue: the range; the dark blue dot is the likeliest */
 .range-likely {
   position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%; transform: translate(-50%, -50%);
-  background: var(--brand-line); box-shadow: 0 0 0 2px #fff, 0 1px 3px rgba(0, 0, 0, 0.3);
+  background: var(--map-strong); box-shadow: 0 0 0 2px #fff, 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 .range-seoul { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 2px dashed var(--neutral); }
 .range-seoul span {
@@ -809,13 +837,13 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .chart-ends span { position: absolute; left: 0; transform: translateY(-50%); white-space: nowrap; }
 .chart.survival .chart-ticks { grid-column: 2; }
 .survival .grid { stroke: var(--separator); stroke-width: 1; }
-.survival .here-line { fill: none; stroke: var(--brand-line); stroke-width: 2.5; }
+.survival .here-line { fill: none; stroke: var(--map); stroke-width: 2.5; }
 .survival .here-point {
-  position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--brand-line);
+  position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--map);
   box-shadow: 0 0 0 1.5px #fff;
 }
 .survival .seoul-line { fill: none; stroke: var(--neutral); stroke-width: 2; stroke-dasharray: 4 3; }
-.survival .here-label { color: var(--brand-text); font-weight: 600; }
+.survival .here-label { color: var(--map-strong); font-weight: 600; }
 .survival .seoul-label { color: var(--neutral-text); }
 .stepper { display: inline-flex; align-items: center; gap: 10px; margin: 2px 0 8px; padding: 3px; border: 1px solid var(--ink); border-radius: var(--radius); }
 .stepper button { width: 36px; height: 36px; border: 0; border-radius: 2px; background: var(--fill); font-size: 17px; }
@@ -830,118 +858,81 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
   white-space: nowrap;
 }
 .my-shop-pin {
-  width: 18px; height: 18px; margin: 3px 0 6px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--brand-line);
+  width: 18px; height: 18px; margin: 3px 0 6px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--accent);
   box-shadow: 0 0 0 2.5px #fff, 0 0 0 3.5px var(--ink);
 }
 .my-shop.before { opacity: 0.35; }
 
-/* ---------- Desktop (wider than NARROW_WIDTH in app.js): the wide, resizable panel (D69) ---------- */
-/* panel.js sets --panel-width on .app; everything that sits by the panel reads it */
-@media (min-width: 901px) {
-  /* The map's box runs from under the top bar to the panel's edge, or to the window's edge while the panel is folded */
-  .app { --bar-height: 56px; --map-right: var(--panel-width, 36vw); }
-  .app.panel-folded { --map-right: 0px; }
-  /* The top bar (top bar design 5.2): one row across the whole window, over the map and the panel */
-  .top-bar {
-    position: absolute; z-index: 8; top: 0; left: 0; right: 0; height: var(--bar-height);
-    display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--paper); border-bottom: 1px solid var(--ink);
-  }
-  .top-bar .search-box { flex: 0 1 240px; min-width: 120px; }
-  .bar-spacer { flex: 1 1 0; min-width: 0; }
-  .top-bar .pill-button { flex: none; min-height: 36px; padding: 5px 8px; }
-  .bar-menu { max-height: calc(100dvh - var(--bar-height) - 24px); }
-  .map { top: var(--bar-height); right: var(--map-right); }
-  /* the tooltip and the store card are placed in the map's own pixels (app.js), so they start where the map starts */
-  .tooltip, .store-card { top: var(--bar-height); }
-
-  /* The map's corners: top left the zoom hint and the loading pill, bottom left the shop key and the time strip */
-  .map-corner {
-    position: absolute; z-index: 5; left: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
-    pointer-events: none;
-  }
-  .map-corner > * { position: static; transform: none; pointer-events: auto; }
-  .map-corner > .hint-pill { pointer-events: none; }
-  .map-corner.top-left { top: calc(var(--bar-height) + 12px); }
-  .map-corner.bottom-left { bottom: 16px; }
-  #shop-key { padding: 8px 10px; }
-  #shop-key .legend-shops { margin: 0; padding: 0; border: 0; }
-  #time-strip { width: 300px; }
-
-  /* The report is docked to the right edge under the bar, one white surface behind an ink rule (D75) */
-  .panel { position: absolute; z-index: 5; top: var(--bar-height); right: 0; bottom: 0; width: var(--panel-width, 36vw); }  /* fallback = PANEL_DEFAULT, so the panel does not jump when panel.js runs */
-  .panel > .sheet {
-    position: relative; height: 100%; max-height: none; border: 0; border-left: 1px solid var(--ink); border-radius: 0;
-    padding: 28px 32px 20px;
-  }
-  .panel-handle {
-    position: absolute; z-index: 6; left: -6px; top: 0; bottom: 0; width: 12px; cursor: col-resize; touch-action: none;
-  }
-  .panel-handle::after {
-    content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 44px; margin-top: -22px; border-radius: 999px;
-    background: var(--ink);
-  }
-  .panel-handle:hover::after, .panel-handle:focus-visible::after { background: var(--brand-line); }
-  .panel-handle:focus-visible { outline: none; }
-  .panel-fold {
-    position: absolute; z-index: 6; left: -45px; top: 16px; width: 32px; height: 32px; border: 1px solid var(--ink);
-    border-radius: var(--radius); background: #fff; font-size: 20px; line-height: 1;
-  }
-  .panel-fold:hover { background: var(--fill); }
-  .app.panel-folded .panel { top: calc(var(--bar-height) + 16px); right: 16px; bottom: auto; width: auto; }
-  .app.panel-folded .panel-handle, .app.panel-folded .sheet { display: none; }
-  .app.panel-folded .panel-fold {
-    position: static; width: auto; height: auto; min-height: 44px; padding: 10px 16px; font-size: var(--text-sm); font-weight: 600;
-    background: var(--ink); color: #fff;
-  }
-  .app.panel-folded .panel-fold::before { content: "‹ "; }
-  .app.panel-dragging { user-select: none; cursor: col-resize; }
-
-  .zoom-controls { right: calc(var(--map-right) + 16px); }
+/* ---------- The map screen and the pages (D143) ---------- */
+/* The top bar (top bar design 5.2): one row across the whole window, over the map and the pages */
+.top-bar {
+  position: absolute; z-index: 8; top: 0; left: 0; right: 0; height: var(--bar-height);
+  display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--glass); backdrop-filter: var(--glass-blur); border-bottom: 1px solid var(--separator);
 }
+.top-bar .search-box { flex: 0 1 240px; min-width: 120px; }
+.bar-spacer { flex: 1 1 0; min-width: 0; }
+.top-bar .pill-button { flex: none; min-height: 36px; padding: 5px 8px; }
+.bar-menu { max-height: calc(100dvh - var(--bar-height) - 24px); }
 
-/* ---------- Phones and narrow windows (NARROW_WIDTH in app.js) ---------- */
-@media (max-width: 900px) {
-  /* The sheet's height (app.js bindSheetHandle): a peek, half (the default) or nearly full; what floats above it follows */
-  .app { --sheet-stop: 42dvh; }
-  .app:has(.sheet.peek:not(.expanded)) { --sheet-stop: 132px; }
-  .panel { display: contents; }     /* each item keeps its own phone place */
-  .panel-handle, .panel-fold { display: none; }
-  /* not designed for phones (D118): the bar's parts wrap across the top of the screen */
-  .top-bar {
-    position: absolute; z-index: 8; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-    padding: 8px; background: var(--paper); border-bottom: 1px solid var(--ink);
-  }
-  .bar-spacer { display: none; }
-  .pill-button { min-height: 44px; }
-  .help-button { min-width: 40px; }
-  .trade-chip { padding: 8px 4px; font-size: var(--text-xs); }
-  .sheet {
-    top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: var(--sheet-stop); border: 0; border-top: 1px solid var(--ink);
-    border-radius: 0; padding: 0 16px 16px; transition: max-height 0.25s ease;
-  }
-  .sheet.expanded { max-height: 88dvh; }
-  /* a 44 px grab zone that stays at the top while the report scrolls: tap or drag it */
-  .sheet-handle {
-    position: sticky; top: 0; z-index: 2; display: block; width: calc(100% + 32px); height: 44px; margin: 0 -16px 4px;
-    border: 0; background: #fff; padding: 0; touch-action: none; cursor: grab;
-  }
-  .sheet-handle span { display: block; width: 40px; height: 4px; margin: 0 auto; border-radius: 999px; background: var(--ink); }
-  /* the map headline, at the sheet's top: its finding only, until ⌄ opens how to read it (D95, D127) */
-  .map-headline:not(.open) .mh-rest { display: none; }
-  .mh-more { display: inline-grid; }
-  .map-headline.open .mh-more { transform: rotate(180deg); }
-  .zoom-controls, .app.sheet-tall .zoom-controls { right: 8px; bottom: calc(var(--sheet-stop) + 8px); }
-  /* nearly full, the report is the screen: the map's floating controls step aside until the sheet comes down */
-  .app:has(.sheet.expanded) :is(.zoom-controls, .map-corner, .hint-pill) { display: none; }
-  .zoom-controls #zoom-in, .zoom-controls #zoom-out { display: none; }   /* phones pinch to zoom */
-  .zoom-controls .seoul-all { width: auto; height: 44px; padding: 0 12px; }
-  #zoom-hint { display: none !important; }   /* pinch-to-zoom is natural on phones */
-  .maplibregl-ctrl-scale { display: none; }   /* the phone map stays clear */
-  .legend-shops { display: none; }   /* the phone map stays clear, as the old dot key did */
-  .extra-search-box input { font-size: var(--text-md); }   /* iPhones zoom the whole page into inputs under 16px */
-  .hint-pill { bottom: calc(var(--sheet-stop) + 112px); }
-  .scorecard { grid-template-columns: repeat(2, 1fr); }
+/* The map's stage: the map and what floats on it. It fills the window under the bar, or a page's band (app.js
+   placeStage); the tooltip and the store card are placed in the map's own pixels, so the stage is their origin. */
+.map-home { position: absolute; z-index: 1; top: var(--bar-height); left: 0; right: 0; bottom: 0; }
+.map-stage { position: relative; width: 100%; height: 100%; isolation: isolate; }
+
+/* The map's corners: top left the zoom hint and the loading pill (on a page also the colour key), bottom left "for
+   reference only" and the shop key. Beside the floating card they start right of it. */
+.map-corner {
+  position: absolute; z-index: 5; left: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  pointer-events: none;
 }
+.map-corner > * { position: static; transform: none; pointer-events: auto; }
+.map-corner > .hint-pill { pointer-events: none; }
+.map-corner.top-left { top: 12px; }
+.map-corner.bottom-left { bottom: 16px; }
+.app[data-view="side"] .map-corner { left: calc(16px + var(--side-width) + 16px); }
+/* the shop key stands above the time pill, so the two never meet */
+.map-stage:has(#time-strip:not([hidden])) .map-corner.bottom-left { bottom: 80px; }
+#shop-key { padding: 8px 10px; }
+#shop-key .legend-shops { margin: 0; padding: 0; border: 0; }
+.reference-corner { margin: 0; max-width: 320px; padding: 8px 12px; font-size: var(--text-xs); font-weight: 600; line-height: 1.45; }
+/* The hours of an hourly view, a pill at the map's bottom centre */
+.time-pill { left: 50%; bottom: 16px; transform: translateX(-50%); padding: 6px 8px; border-radius: var(--pill); }
+.time-pill .time-control { display: flex; align-items: center; gap: 12px; padding: 0; }
+.time-pill .segmented { width: 150px; }
+.time-pill .slider-row { width: 280px; }
+
+/* The answer: white glass floating on the map screen (start: the top centre; side: the left), a solid white page
+   covering the window under the bar while a page is open */
+.sheet {
+  position: absolute; z-index: 5; top: calc(var(--bar-height) + 16px); max-height: calc(100% - var(--bar-height) - 32px);
+  padding: 24px 24px 16px; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--glass); backdrop-filter: var(--glass-blur); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.app[data-view="start"] .sheet { left: 0; right: 0; width: min(560px, 100% - 32px); margin: 0 auto; }
+.app[data-view="side"] .sheet { left: 16px; width: var(--side-width); }
+.app[data-view="page"] .sheet {
+  top: var(--bar-height); left: 0; right: 0; bottom: 0; max-height: none; padding: 32px 48px 24px;
+  background: var(--paper); backdrop-filter: none; border-radius: 0; box-shadow: none;
+}
+.app[data-view="page"] :is(#sheet-body, .sources) { max-width: 1170px; margin-left: auto; margin-right: auto; }
+/* on the map screen the map headline is the card's first block, parted from the view by a rule (D127) */
+#sheet > .map-headline { position: static; background: none; backdrop-filter: none; border-radius: 0; box-shadow: none; }
+/* on a page it is the band's colour key: the page's own title says the finding */
+.map-corner > .map-headline { max-width: 340px; margin: 0; padding: 10px 14px; border: 0; }
+.map-corner > .map-headline .mh-finding { display: none; }
+.map-corner > .map-headline .mh-read { margin-top: 0; }
+/* The page's map: the whole content width, half the window high, its corners rounded */
+.map-band { position: relative; height: max(360px, 50vh); margin: 20px 0; border-radius: var(--radius); overflow: hidden; }
+/* Larger type on a page: the area's name and the verdict keep their full sizes (--text-title, --text-xl); the cards'
+   sentences grow */
+.app[data-view="page"] .kn-sentence { font-size: 17px; }
+/* the cards in three columns; the main card and a grown one take two, and the next small cards fill the gaps. The
+   report's map band is the second row, under the main card's row, so the main number stays on the first screen. */
+.app[data-view="page"] .kn-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: dense; gap: 12px; }
+.app[data-view="page"] :is(.kn-main, .kn.grown) { grid-column: span 2; }
+.app[data-view="page"] .kn-grid > .map-band { grid-row: 2; grid-column: 1 / -1; margin: 8px 0; }
+/* the business type's card on the map screen: a hint under its title; the rest under "More" */
+.card-hint { margin: 10px 0 12px; font-size: var(--text-sm); color: var(--secondary); }
 
 /* People who ask their system for less motion get instant changes (D70). MapLibre already skips its camera flights for them. */
 @media (prefers-reduced-motion: reduce) {
@@ -996,11 +987,11 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .kn-main { flex-basis: 100%; border-color: var(--ink); }   /* the report's main number spans the row (spec 5.4) */
 .kn-main .kn-value { font-size: 34px; }
 .kn-main .kn-label { font-size: var(--text-sm); }
-.status-brand { background: var(--brand-soft); color: var(--brand-text); }
+.status-brand { background: var(--accent-soft); color: var(--text); }
 .more .kn-grid { margin-top: 12px; }
 
 /* The sentence above the key numbers */
-.verdict { margin: 16px 0 0; padding: 14px 16px; border-left: 5px solid var(--brand-line); border-image: var(--brand-gradient) 1; background: var(--ground); }
+.verdict { margin: 16px 0 0; padding: 14px 16px; border-left: 5px solid var(--ink); background: var(--ground); }
 .verdict-headline { margin: 0 0 8px; font-size: var(--text-xl, 22px); font-weight: 800; line-height: 1.3; letter-spacing: -0.02em; }
 .verdict-headline:last-child { margin-bottom: 0; }
 .verdict .box-tag { margin: 0 0 6px; }
@@ -1010,7 +1001,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .summary-inputs { margin-top: 8px; }
 .summary-inputs summary { cursor: pointer; font-size: var(--text-sm); color: var(--accent); font-weight: 600; }
 /* D114 (team note): a card's label and + button, its sentence, a small picture, the comparison. The + button grows the
-   card to the panel's full width and its picture twice as tall (--grow), pushing the cards below it down. */
+   card wider (two of a page's three columns) and its picture twice as tall (--grow), moving the cards after it. */
 .kn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; align-self: stretch; }
 .kn-sentence { margin: 2px 0 0; font-size: var(--text-sm); line-height: 1.6; color: var(--text); }
 .kn-sentence b { font-weight: 800; }
@@ -1040,10 +1031,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .hour-track { position: relative; height: calc(4px * var(--grow)); margin: calc(6px * var(--grow)) 0 4px; background: var(--separator); }
 .hour-top {
   position: absolute; top: 50%; height: calc(12px * var(--grow)); transform: translateY(-50%);
-  background: var(--brand-gradient); box-shadow: 0 0 0 1.5px var(--ink);
+  background: var(--map); box-shadow: 0 0 0 1.5px var(--ink);
 }
-/* D115: a night trade's hours after 17:00, a light lime wash under the busiest band */
-.hour-evening { position: absolute; top: calc(-3px * var(--grow)); bottom: calc(-3px * var(--grow)); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand-line); }
+/* D115: a night trade's hours after 17:00, a light blue wash under the busiest band */
+.hour-evening { position: absolute; top: calc(-3px * var(--grow)); bottom: calc(-3px * var(--grow)); background: rgba(2, 132, 199, 0.12); box-shadow: inset 0 0 0 1px var(--map); }
 .hour-ticks { position: relative; height: 1.4em; font-size: var(--text-xs); color: var(--secondary); font-variant-numeric: tabular-nums; }
 .hour-ticks span { position: absolute; top: 0; white-space: nowrap; }
 .pie { display: block; width: calc(64px * var(--grow)); height: calc(64px * var(--grow)); }
@@ -1051,7 +1042,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .share-list li { display: flex; justify-content: space-between; gap: 6px; }
 .share-list li.top, .share-list b { color: var(--text); }
 .share-list li.top { font-weight: 700; }
-/* D120: where the money goes, one bar per kind (the trade's kind in lime), the dashed tick at Seoul's ordinary area */
+/* D120: where the money goes, one bar per kind (the trade's kind in blue), the dashed tick at Seoul's ordinary area */
 .spend-bars { display: grid; grid-template-columns: fit-content(45%) 1fr; gap: calc(4px * var(--grow)) 8px; }
 .spend-row {   /* one subgrid row per kind, so every track starts at the same place, as in .customer-bar */
   grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; font-size: var(--text-xs); color: var(--secondary);
@@ -1061,7 +1052,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .spend-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spend-track { position: relative; height: calc(8px * var(--grow)); background: var(--fill); }
 .spend-fill { position: absolute; top: 0; bottom: 0; left: 0; background: var(--neutral); }
-.spend-row.on .spend-fill { background: var(--brand-gradient); box-shadow: 0 0 0 1.5px var(--ink); }
+.spend-row.on .spend-fill { background: var(--map); box-shadow: 0 0 0 1.5px var(--ink); }
 .spend-usual { position: absolute; top: -3px; bottom: -3px; border-left: 2px dashed var(--ink); }
 @media (prefers-reduced-motion: no-preference) {
   .pair-bars i, .houses, .pie, .hour-track, .hour-top, .spend-track { transition: height 0.2s ease, width 0.2s ease, max-width 0.2s ease; }
