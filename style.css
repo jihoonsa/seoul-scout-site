@@ -867,8 +867,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 /* The top bar (top bar design 5.2): one row across the whole window, over the map and the pages */
 .top-bar {
   position: absolute; z-index: 8; top: 0; left: 0; right: 0; height: var(--bar-height);
-  display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--glass); backdrop-filter: var(--glass-blur); border-bottom: 1px solid var(--separator);
+  display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--separator);
 }
+/* The bar's glass sits on a layer behind it: a blur on the bar itself would stop its menus' own blur from seeing the map */
+.top-bar::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--glass); backdrop-filter: var(--glass-blur); }
 .top-bar .search-box { flex: 0 1 240px; min-width: 120px; }
 .bar-spacer { flex: 1 1 0; min-width: 0; }
 .top-bar .pill-button { flex: none; min-height: 36px; padding: 5px 8px; }
@@ -909,6 +911,18 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
   background: var(--glass); backdrop-filter: var(--glass-blur); border-radius: var(--radius); box-shadow: var(--shadow);
 }
 .app[data-view="start"] .sheet { left: 0; right: 0; width: min(560px, 100% - 32px); margin: 0 auto; }
+/* D148: the start card is clearer glass than the other cards, so the map shows through it; a light rim keeps its edge.
+   Its − folds it to one pill at the top centre, without the sources line. */
+.app[data-view="start"] .sheet {
+  background: rgba(255, 255, 255, 0.55); backdrop-filter: saturate(180%) blur(28px);
+  box-shadow: var(--shadow), inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+.start-hide { position: absolute; top: 20px; right: 24px; background: var(--fill); }   /* in line with the card's content edge */
+.start-hide:hover { background: var(--separator); }
+.app[data-view="start"] .sheet:has(#start-show) { width: fit-content; padding: 0; border-radius: var(--pill); }
+.sheet:has(#start-show) .sources { display: none; }
+.sheet:has(#start-show) #sheet-body { container-type: normal; }   /* a size container counts as 0 wide, so fit-content would fold to nothing */
+.start-show { background: none; min-height: 40px; padding: 8px 18px; font-size: var(--text-sm); }
 .app[data-view="side"] .sheet { left: 16px; width: var(--side-width); }
 .app[data-view="page"] .sheet {
   top: var(--bar-height); left: 0; right: 0; bottom: 0; max-height: none; padding: 32px 48px 24px;
@@ -921,6 +935,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .map-corner > .map-headline { max-width: 340px; margin: 0; padding: 10px 14px; border: 0; }
 .map-corner > .map-headline .mh-finding { display: none; }
 .map-corner > .map-headline .mh-read { margin-top: 0; }
+/* D147: on an area's page the standing line is the box's only line */
+.map-corner > .map-headline .mh-standing:first-child { margin: 0; padding: 0; border: 0; }
 /* The page's map: the whole content width, half the window high, its corners rounded */
 .map-band { position: relative; height: max(360px, 50vh); margin: 20px 0; border-radius: var(--radius); overflow: hidden; }
 /* Larger type on a page: the area's name and the verdict keep their full sizes (--text-title, --text-xl); the cards'
@@ -1080,6 +1096,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .trade-chip.step-sample { align-items: center; padding: 6px 10px; }
 .kn.step-sample { display: inline-flex; padding: 8px 12px; }
 .kn.step-sample .kn-value { font-size: 20px; }
+.mini-card.step-sample { position: static; display: inline-grid; backdrop-filter: none; }   /* the map's card, in the text's flow; a blur inside the card's own blur cannot see the map */
 .start-links { display: grid; gap: 8px; }
 .start-links .secondary-button { width: 100%; text-align: left; }
 .start-more { margin-top: 18px; }

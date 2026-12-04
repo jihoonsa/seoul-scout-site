@@ -125,6 +125,7 @@ const state = {
   wishlist: null,              // chosen wishlist conditions while the wishlist is open, else null
   wishMatches: new Set(),      // codes of the neighborhoods meeting all of them
   allLeads: false,             // opening view: all strongest leads shown
+  startHidden: false,          // the start card folded to its pill, for the rest of the visit (D148)
   sim: null,                   // the simulation while it is open (startSimulation)
   customers: null,             // the customer map's choices { who, when, narrow, name } while it is open, else null
   customerData: null,          // promise of customers.json as { byCode, refs } (loadCustomerData)
@@ -602,8 +603,10 @@ function isHighlighted(dong) {
   return state.layer === "suggested" && Boolean(state.overview.byDong.get(dong.code)?.suggested.length);
 }
 
+// D147: the open area keeps the base map's own colours; the band's one line says where it stands
 function styleDong(dong) {
-  state.map.setFeatureState({ source: "dongs", id: state.dongIndex.get(dong.code) }, { ...tintOf(dong), highlighted: isHighlighted(dong) });
+  const tint = dong.code === state.focusCode ? NO_TINT : tintOf(dong);
+  state.map.setFeatureState({ source: "dongs", id: state.dongIndex.get(dong.code) }, { ...tint, highlighted: isHighlighted(dong) });
 }
 
 function tintOf(dong) {
@@ -1582,7 +1585,10 @@ function startStepsHtml() {
   const example = startExample();   // steps 2 and 3 show a real area of the café list; without one they show no sample
   const pictures = [
     `<span class="trade-chip step-sample" aria-hidden="true">${tradeIcon("카페")}${escapeHtml(tradeName("카페"))}</span>`,
-    example ? `<span class="pin step-sample" aria-hidden="true"><span class="pin-dot"></span><span class="pin-rank">01</span><span class="pin-name">${escapeHtml(placeName(example.dong))}</span></span>` : "",
+    // the map's own mini card (D145), so the sample looks like what the map shows
+    example ? `<span class="mini-card step-sample" aria-hidden="true"><span class="mini-rank">${pinRank(1)}</span>`
+      + `<span class="mini-name">${escapeHtml(placeName(example.dong))} <span class="mini-gu">${escapeHtml(guName(example.dong))}</span></span>`
+      + `<span class="mini-count">${t("miniCardLine", example.actual, example.usual)}</span></span>` : "",
     example ? `<span class="kn step-sample" aria-hidden="true"><span class="kn-label">${escapeHtml(t("knShops", tradeName("카페")))}</span>`
       + `<span class="kn-value">${t("shopsNumber", example.actual)}</span><span class="kn-compare">${escapeHtml(t("knShopsCompare", example.usual))}</span></span>` : "",
   ];
@@ -1604,8 +1610,11 @@ function startTradeSelect() {
     <option value="" selected disabled>${escapeHtml(t("startBlank"))}</option>${groups.join("")}</select>`;
 }
 
+// D148: the card can fold to one pill, so the map is free; the pill brings it back
 function startView() {
-  return `<h2 class="sheet-title start-question">${t("startQuestion", startTradeSelect())}</h2>
+  if (state.startHidden) return `<button type="button" class="pill-button start-show" id="start-show">${t("startShow")}</button>`;
+  return `<button type="button" class="icon-button start-hide" id="start-hide" aria-label="${escapeHtml(t("startHide"))}" title="${escapeHtml(t("startHide"))}">−</button>
+    <h2 class="sheet-title start-question">${t("startQuestion", startTradeSelect())}</h2>
     <p class="sheet-lead">${t("startLead")}</p>
     ${startStepsHtml()}
     <div class="actions"><button type="button" class="primary-button" id="start-tour">${t("startTour")}</button></div>
@@ -2634,7 +2643,7 @@ function renderLayerControl() {
   renderTimeStrip(layer.timed);
   const shopKey = document.getElementById("shop-key");
   shopKey.innerHTML = shopLegendHtml();
-  shopKey.hidden = !shopKey.innerHTML;
+  shopKey.hidden = !shopKey.innerHTML || isFocused();   // D147: an open area's page has no shop key
   renderMapHeadline();
 }
 
@@ -2673,20 +2682,22 @@ function renderTimeStrip(shown) {
 function renderMapHeadline() {
   const box = document.getElementById("map-headline");
   const content = state.data ? mapHeadlineContent() : null;
-  box.hidden = !content;
-  if (!content) return;
+  const withKey = !isFocused();   // D147: an open area's page keeps only the line on where the area stands
+  box.hidden = !content || (!withKey && !content.standing);
+  if (box.hidden) return;
   const { finding, key, colors, words = [], here = -1, standing = "", note = "" } = content;
   const bar = colors.map((color, index) => `<span${index === here ? ' class="here"' : ""} style="background:${color}"></span>`).join("");
   box.setAttribute("aria-live", state.playing ? "off" : "polite");   // the playing hour would be read out every step
-  const html = `<div class="mh-top"><p class="mh-finding">${escapeHtml(finding)}</p></div>
+  const standingLine = standing ? `<p class="mh-standing">${escapeHtml(standing)}</p>` : "";
+  const html = !withKey ? standingLine : `<div class="mh-top"><p class="mh-finding">${escapeHtml(finding)}</p></div>
     <div class="mh-read"><p class="mh-key">${escapeHtml(key)}</p><div class="legend-bar">${bar}</div>
       <div class="legend-words">${words.map((word) => `<span>${escapeHtml(word)}</span>`).join("")}</div>
       <button type="button" id="mh-guide" class="text-button">${t("mhGuide")}</button></div>
-    ${standing ? `<p class="mh-standing">${escapeHtml(standing)}</p>` : ""}${note}`;
+    ${standingLine}${note}`;
   if (html !== state.headlineHtml) {   // a live region: rewriting the same words would read them out again
     state.headlineHtml = html;
     box.innerHTML = html;
-    box.querySelector("#mh-guide").addEventListener("click", openReadingGuide);
+    box.querySelector("#mh-guide")?.addEventListener("click", openReadingGuide);
   }
 }
 
@@ -2933,6 +2944,8 @@ function bindSheet() {
   on("toggle-leads", () => { state.allLeads = !state.allLeads; renderSheet({ keepScroll: true }); });
   for (const button of document.querySelectorAll("#sheet-body .kn-grow")) button.addEventListener("click", () => toggleCard(button));
   on("start-tour", beginTour);
+  on("start-hide", () => { state.startHidden = true; renderSheet(); });
+  on("start-show", () => { state.startHidden = false; renderSheet(); });
   document.getElementById("start-trade")?.addEventListener("change", (event) => chooseTrade(event.target.value));
   on("show-overview", openOverview);
   on("open-wishlist", openWishlist);
