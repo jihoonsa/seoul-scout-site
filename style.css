@@ -705,6 +705,29 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .compare-rowname, .compare-cell { margin: 0; padding: 12px 0; border-bottom: 1px solid var(--separator); }
 .compare-rowname { font-size: var(--text-sm); font-weight: 600; color: var(--secondary); line-height: 1.35; }
 .compare-cell .kn-sentence { margin: 0 0 6px; }
+/* D151 (spec 4.5): the compare page in steps. The areas' heads in a row, then a stage like the report's (D149): the
+   controls over the step, every step in the same cell, so a leaving step's copy (D150) lies over the one coming in. A
+   row reads across: the area's name, its picture at the report's small size, its words; three fit on one screen. */
+.compare-heads { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); column-gap: 12px; margin: 16px 0 12px; }
+.compare-stage {
+  display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 14px 20px 4px;
+  border: 1px solid var(--ink); border-radius: var(--radius); background: var(--paper);
+}
+.compare-steps { display: contents; }
+.compare-step { grid-row: 2; grid-column: 1; min-width: 0; }
+.compare-step:not(.current) { display: none; }
+.compare-step-title { margin: 6px 0 0; font-size: var(--text-sm); font-weight: 600; color: var(--secondary); line-height: 1.35; }
+.compare-row {
+  display: grid; grid-template-columns: 150px minmax(0, 2fr) minmax(0, 3fr); column-gap: 24px; align-items: center;
+  padding: 12px 0; border-bottom: 1px solid var(--separator);
+}
+.compare-row:last-child { border-bottom: 0; }
+.compare-row-name { margin: 0; font: 800 var(--text-md) var(--sans); }
+.compare-row-picture { --grow: 1; min-width: 0; }
+.compare-row-words .kn-sentence { margin: 0 0 6px; }
+/* people has no picture in any row: the words take its place */
+.compare-step:not(:has(.compare-row-picture:not(:empty))) .compare-row { grid-template-columns: 150px minmax(0, 1fr); }
+.compare-step:not(:has(.compare-row-picture:not(:empty))) .compare-row-picture { display: none; }
 /* the compare page has no map, so the colour key that waits in the panel stays away */
 .app[data-view="page"] #sheet > .map-headline { display: none; }
 
@@ -819,7 +842,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
   position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%; transform: translate(-50%, -50%);
   background: var(--map-strong); box-shadow: 0 0 0 2px #fff, 0 1px 3px rgba(0, 0, 0, 0.3);
 }
-.range-seoul { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 2px dashed var(--neutral); }
+.range-seoul { position: absolute; top: -4px; bottom: -4px; width: 2px; border-radius: 1px; background: var(--neutral); }   /* D153 */
 .range-seoul span {
   position: absolute; top: -17px; left: 0; transform: translateX(-50%); font-size: var(--text-xs); color: var(--neutral-text);
   white-space: nowrap; font-style: normal;
@@ -947,6 +970,53 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .app[data-view="page"] .kn-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: dense; gap: 12px; }
 .app[data-view="page"] :is(.kn-main, .kn.grown) { grid-column: span 2; }
 .app[data-view="page"] .kn-grid > .map-band { grid-row: 2; grid-column: 1 / -1; margin: 8px 0; }
+/* D149 (spec 4.1, 4.2, 4.6): the report's steps. The section is the three-column grid: the stage (the controls over the
+   current card, one white card behind both) takes two columns, the map band the third from the controls' top. The band
+   keeps today's height, so it never resizes between steps; the stage is at least as tall. The other cards wait hidden;
+   "See all at once" (data-mode="all") keeps the grid above. */
+.app[data-view="page"] .key-numbers[data-mode="steps"] {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto 1fr; column-gap: 12px;
+}
+.app[data-view="page"] .key-numbers[data-mode="steps"]::before {
+  content: ""; grid-column: 1 / 3; grid-row: 2 / 4; border: 1px solid var(--ink); border-radius: var(--radius); background: var(--paper);
+}
+/* no "At a glance" over a one-card stage (it sits just above the near-same "See all at once"); the section keeps it as
+   its name, and the 27 px it took keep the main card on the first screen in English too */
+.app[data-view="page"] .key-numbers[data-mode="steps"] > .eyebrow { display: none; }
+.app[data-view="page"] .key-numbers[data-mode="steps"] > .kn-grid { display: contents; }
+/* tight spacing: the main card grown under the controls must still end inside a 1366 x 800 screen (the 5-second test) */
+.app[data-view="page"] .key-numbers[data-mode="steps"] > .story-controls { grid-column: 1 / 3; grid-row: 2; padding: 14px 20px 0; }
+.app[data-view="page"] .key-numbers[data-mode="steps"] .kn { display: none; }
+.app[data-view="page"] .key-numbers[data-mode="steps"] .kn.current {
+  display: flex; grid-column: 1 / 3; grid-row: 3; align-self: start; padding: 12px 20px 16px; border: 0; background: none;
+}
+.app[data-view="page"] .key-numbers[data-mode="steps"] .kn-grid > .map-band { grid-column: 3; grid-row: 2 / 4; margin: 0; }
+/* in the narrow band the time pill keeps one row, 16 px from the sides, and its slider shortens; the zoom buttons
+   (124 px high), the scale and the credits fill the bottom, so it stands 8 px above the buttons */
+.app[data-view="page"] .key-numbers[data-mode="steps"] .time-pill { left: 16px; right: 16px; bottom: 148px; transform: none; }
+.app[data-view="page"] .key-numbers[data-mode="steps"] .time-pill .slider-row { width: auto; flex: 1; min-width: 120px; }
+.app[data-view="page"] .key-numbers[data-mode="steps"] .time-pill .slider-row input { min-width: 0; }   /* a range input will not go under ~129 px by itself */
+.app[data-view="page"] .key-numbers[data-mode="steps"] .time-pill .hour-label { flex: none; }
+.key-numbers[data-mode="steps"] .kn-grow { display: none; }
+/* the controls: "1 / 8", Back and Next as pills (Next the near-black primary), the dots between, the switch at the end;
+   "See all at once" keeps only the switch, over the grid */
+.story-controls { display: flex; align-items: center; gap: 10px; }
+:is(.key-numbers, .compare-page)[data-mode="all"] .story-controls { margin-bottom: 12px; }
+:is(.key-numbers, .compare-page)[data-mode="all"] .story-controls > :not(.story-mode) { display: none; }
+.story-count { min-width: 44px; font-size: var(--text-sm); font-weight: 600; color: var(--secondary); font-variant-numeric: tabular-nums; }
+.story-back, .story-next { min-height: 32px; padding: 5px 16px; border: 0; border-radius: var(--pill); font-size: var(--text-sm); font-weight: 600; }
+.story-back { background: var(--fill); color: var(--text); }
+.story-back:hover { background: var(--separator); }
+.story-next { background: var(--accent); color: #fff; }
+.story-next:hover { background: #000; }
+.story-back:disabled, .story-next:disabled { background: var(--fill); color: var(--tertiary); cursor: default; }
+.story-dots { display: flex; }
+/* a 24 px button around an 8 px dot, so each is easy to hit */
+.story-dot { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; background: none; }
+.story-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--separator); }
+.story-dot:hover::before { background: var(--secondary); }
+.story-dot[aria-current="step"]::before { background: var(--ink); }
+.story-mode { margin-left: auto; }
 /* the business type's card on the map screen: a hint under its title; the rest under "More" */
 .card-hint { margin: 10px 0 12px; font-size: var(--text-sm); color: var(--secondary); }
 
@@ -955,7 +1025,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
   * { transition: none !important; }
 }
 
-/* The customer map "내 손님 지도" (spec 5.6, D73): top areas as bars, Seoul's ordinary area as a dashed line */
+/* The customer map "내 손님 지도" (spec 5.6, D73): top areas as bars, Seoul's ordinary area as a gray tick (D153) */
 .idea-name { display: block; margin: 0 0 4px; font-size: var(--text-xs); color: var(--secondary); }
 #idea-name {
   display: block; width: 100%; margin-top: 4px; padding: 8px 12px; border: 1px solid var(--ink); border-radius: var(--radius-small);
@@ -971,7 +1041,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .customer-name { font-weight: 600; }
 .customer-track { position: relative; height: 12px; background: var(--fill); }
 .customer-fill { display: block; height: 100%; }
-.customer-typical { position: absolute; top: -3px; bottom: -3px; border-left: 2px dashed var(--neutral); }
+.customer-typical { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--neutral); }   /* D153 */
 .customer-number { font-weight: 600; text-align: right; white-space: nowrap; }
 .customer-line { grid-column: 1 / -1; font-size: var(--text-sm); color: var(--secondary); }
 /* An area's report in the customer map: the chosen hours shaded, similar shops as counts */
@@ -1032,15 +1102,17 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .kn-grow:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .kn.grown { flex-basis: 100%; border-color: var(--ink); }
 .kn-graph { --grow: 1; align-self: stretch; margin: 6px 0 2px; }
-.kn.grown .kn-graph { --grow: 2; }
+/* D149: a step shows its card grown, with no + */
+.kn.grown .kn-graph, .key-numbers[data-mode="steps"] .kn.current .kn-graph { --grow: 2; }
 .kn:not(.grown) .kn-more { display: none; }
+.key-numbers[data-mode="steps"] .kn.current .kn-more { display: block; }
 .kn-more { align-self: stretch; font-size: var(--text-xs); color: var(--secondary); line-height: 1.55; }
 .kn-more p { margin: 4px 0 0; }
 /* the pictures: two bars (here in ink, the usual hatched), ten houses, one line of the day, a pie */
 .pair-bars { display: grid; gap: calc(4px * var(--grow)); }
 .pair-row { display: grid; gap: 2px; min-width: 0; }
 .pair-text { font-size: var(--text-xs); color: var(--secondary); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kn.grown .pair-text { font-size: var(--text-sm); }
+.kn.grown .pair-text, .key-numbers[data-mode="steps"] .kn.current .pair-text { font-size: var(--text-sm); }
 .pair-bars i { display: block; height: calc(10px * var(--grow)); background: var(--ink); }
 .pair-bars i.typical { background: var(--hatch); box-shadow: inset 0 0 0 1px var(--typical-line); }
 .houses { display: block; width: 100%; max-width: calc(150px * var(--grow)); height: auto; overflow: visible; }
@@ -1058,18 +1130,18 @@ button:focus-visible, input:focus-visible, summary:focus-visible, [tabindex]:foc
 .share-list li { display: flex; justify-content: space-between; gap: 6px; }
 .share-list li.top, .share-list b { color: var(--text); }
 .share-list li.top { font-weight: 700; }
-/* D120: where the money goes, one bar per kind (the trade's kind in blue), the dashed tick at Seoul's ordinary area */
+/* D120: where the money goes, one bar per kind (the trade's kind in blue), the tick at Seoul's ordinary area */
 .spend-bars { display: grid; grid-template-columns: fit-content(45%) 1fr; gap: calc(4px * var(--grow)) 8px; }
 .spend-row {   /* one subgrid row per kind, so every track starts at the same place, as in .customer-bar */
   grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; font-size: var(--text-xs); color: var(--secondary);
 }
 .spend-row.on { color: var(--text); font-weight: 700; }
-.kn.grown .spend-row { font-size: var(--text-sm); }
+.kn.grown .spend-row, .key-numbers[data-mode="steps"] .kn.current .spend-row { font-size: var(--text-sm); }
 .spend-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spend-track { position: relative; height: calc(8px * var(--grow)); background: var(--fill); }
 .spend-fill { position: absolute; top: 0; bottom: 0; left: 0; background: var(--neutral); }
 .spend-row.on .spend-fill { background: var(--map); box-shadow: 0 0 0 1.5px var(--ink); }
-.spend-usual { position: absolute; top: -3px; bottom: -3px; border-left: 2px dashed var(--ink); }
+.spend-usual { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--ink); }   /* D153: a solid tick */
 @media (prefers-reduced-motion: no-preference) {
   .pair-bars i, .houses, .pie, .hour-track, .hour-top, .spend-track { transition: height 0.2s ease, width 0.2s ease, max-width 0.2s ease; }
 }

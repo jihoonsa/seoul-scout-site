@@ -18,6 +18,7 @@ import { bindMenu, closeMenu, closeOpenMenu } from "./bar-menu.js";
 import { centredBounds, holdCamera } from "./area-hold.js";
 import { tradeIcon } from "./icons.js";
 import { closeTour, showTourStep } from "./tour.js";
+import { drawPictures, finishMotion, turnStep } from "./story-motion.js";
 import { lineEnd, placeCards } from "./mini-cards.js";
 import { GROUP_COLORS, addMarkerImages, kindIconKey, markerSvg } from "./shop-markers.js";
 import { MAX_EXTRA_KINDS, kindsFromLink, searchKinds } from "./kind-picker.js";
@@ -1550,14 +1551,25 @@ function renderSheet({ keepScroll = false } = {}) {
   body.removeAttribute("aria-busy");
   const focusedId = keepScroll && body.contains(document.activeElement) ? document.activeElement.id : "";
   parkStage();
-  if (!isPageOpen()) {
-    state.backStack = [];        // the map screen has nothing under it
-    if (state.hold) liftHold();  // before the stage grows back: its resize must not fit the area being left again
+  if (!isPageOpen()) {   // the map screen has nothing under it, and the next report opens on its main card (D149)
+    state.backStack = [];
+    story.report = "";
   }
+  // before the stage changes size (back to the map screen, or into another page's band, D149): its resize must not fit
+  // the area being left again
+  if (state.hold && state.hold.code !== state.selected?.code) liftHold();
+  const reportOnScreen = body.querySelector(".key-numbers[data-mode]") ? story.report : null;
+  const compareOnScreen = body.querySelector(".compare-page") ? story.compareTrade : null;
   body.innerHTML = currentView();
   bindSheet();
   document.querySelector(".app").dataset.view = viewKind();
   placeStage();
+  // D150: a report's card draws its picture when the report opens, not when the same report is drawn again; D151: so
+  // does the compare page's step, when the page opens or its business type changes
+  const openingCard = body.querySelector('.key-numbers[data-mode="steps"] .kn.current');
+  if (openingCard && story.report !== reportOnScreen) drawPictures(openingCard);
+  const openingStep = body.querySelector('.compare-page[data-mode="steps"] .compare-step.current');
+  if (openingStep && story.compareTrade !== compareOnScreen) drawPictures(openingStep);
   renderReferenceCorner();
   if (!keepScroll) document.getElementById("sheet").scrollTop = 0;
   if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
@@ -1815,6 +1827,7 @@ function viewSnapshot() {
     customers: customers && { ...customers, who: [...customers.who], when: [...customers.when], narrow: [...customers.narrow] },
     wishlist: state.wishlist && [...state.wishlist], extraKinds: [...state.extraKinds],
     camera: { center: state.map.getCenter(), zoom: state.map.getZoom() },
+    allAtOnce: story.allAtOnce,   // the tour shows the steps (showTourExample); the founder's choice comes back (D154)
   };
 }
 
@@ -1834,6 +1847,7 @@ async function restoreView(saved) {
   state.selected = saved.selected;
   state.overviewOpen = saved.overviewOpen;
   state.compareOpen = saved.compareOpen;
+  story.allAtOnce = saved.allAtOnce;
   // shortcut: the pages under a restored page are not kept, so its Back goes to the map screen; save the stack in
   // viewSnapshot if a tour started over a page opened from another page needs that page back
   state.backStack = [];
@@ -1873,6 +1887,8 @@ function showTourTrade() {
 // Steps 4 and 5: the example's report page, then the street around it in the page's map band
 function showTourExample({ street = false } = {}) {
   const dong = tourDong();
+  story.report = "";   // D149: the tour's report opens at step 1, on the main card it points at,
+  story.allAtOnce = false;   // and in the steps, which its words teach
   showTourScreen(TOUR_TRADE, dong);
   // an offset, as the zoom-to-shops button does: a padding here would stay and stop the next fits from moving the map
   if (street) state.map.easeTo({ center: TOUR_SHOPS_CENTER, zoom: TOUR_STREET_ZOOM, offset: freeAreaOffset(), duration: 0 });
@@ -1995,12 +2011,19 @@ function tradeView() {
 // everything else (the area in words, the checks, notes, every figure) is folded under "자세히 보기".
 function dongView(dong) {
   if (!state.trade) return pickTradeView(dong);
+  const report = `${state.trade}|${dong.code}`;
+  if (story.report !== report) {   // another area or business type starts at step 1 (spec 4.2)
+    story.report = report;
+    story.step = 0;
+  }
+  const cards = tradeCards(dong);
   return `
     ${sheetHeader(dong, { dataLine: true })}
     ${tradeVerdict(dong)}
-    <section class="key-numbers" aria-label="${escapeHtml(t("readoutTitle"))}">
+    <section class="key-numbers" data-mode="${story.allAtOnce ? "all" : "steps"}" aria-label="${escapeHtml(t("readoutTitle"))}">
       <p class="eyebrow">${t("readoutTitle")}</p>
-      <div class="kn-grid">${cardsAroundBand(tradeCards(dong))}</div>
+      ${storyControls(cards.map(cardLabel), story.step)}
+      <div class="kn-grid">${cardsAroundBand(markCurrent(cards, story.step))}</div>
     </section>
     ${reportAsk(dong)}
     <div class="actions"><button type="button" class="primary-button" id="simulate-dong">${t("simulateHere", tradeName(state.trade))}</button></div>
@@ -2198,6 +2221,9 @@ function tradeVerdict(dong) {
 // its picture twice as tall and its figures listed, moving the cards after it; it never covers the map.
 // ---------------------------------------------------------------------------
 const grownCards = { report: "", keys: new Set() };   // kept while the same trade and area stay open
+// D149: the report's step, kept while the same business type and area stay open; "all at once" is kept for the visit.
+// Memory only: not in the link, no history entry.
+const story = { report: "", step: 0, compareTrade: null, compareStep: 0, allAtOnce: false };
 const CARD_ORDER = {
   day: ["shops", "sales", "closures", "time", "buyers", "people", "rent", "spending"],
   night: ["shops", "time", "people", "sales", "closures", "buyers", "rent", "spending"],   // D115: the evening first
@@ -2252,6 +2278,94 @@ function toggleCard(button) {
   button.textContent = grown ? "−" : "+";
 }
 
+// ---------------------------------------------------------------------------
+// D149: the report as steps, one card at a time on a stage with the map band beside it (spec 4.1, 4.2); "See all at
+// once" shows the grid above (spec 4.4). A step or a mode switch changes the page in place: a redraw would move the map.
+// ---------------------------------------------------------------------------
+
+// A card's label as plain text, read from its HTML: each dot is named after its card
+function cardLabel(cardHtml) {
+  const template = document.createElement("template");
+  template.innerHTML = cardHtml;
+  return template.content.querySelector(".kn-label").textContent;
+}
+
+// The card on the stage carries "current"; the others stay in the page, hidden while stepping
+function markCurrent(cards, step) {
+  return cards.map((cardHtml, index) => (index === step ? cardHtml.replace('class="kn', 'class="kn current') : cardHtml));
+}
+
+// The row at the top of the stage: "1 / 8", Back, a dot per card, Next, and at its end the switch of layout. Above the
+// card, Back and Next never move from step to step (spec 4.2, measured on 2026-12-04).
+function storyControls(labels, step) {
+  const dots = labels.map((label, index) => `<button type="button" class="story-dot" data-step="${index}"
+      aria-label="${escapeHtml(t("storyDot", index + 1, label))}"${index === step ? ' aria-current="step"' : ""}></button>`);
+  return `<div class="story-controls">
+      <span class="story-count">${step + 1} / ${labels.length}</span>
+      <button type="button" class="story-back" id="story-back"${step === 0 ? " disabled" : ""}>${t("storyBack")}</button>
+      <div class="story-dots">${dots.join("")}</div>
+      <button type="button" class="story-next" id="story-next"${step === labels.length - 1 ? " disabled" : ""}>${t("storyNext")}</button>
+      <button type="button" class="pill-button story-mode" id="story-mode">${t(story.allAtOnce ? "storySteps" : "storyAll")}</button>
+    </div>`;
+}
+
+// The step on show: the report's, or the compare page's (D151)
+function currentStep() {
+  return state.compareOpen ? story.compareStep : story.step;
+}
+
+// direction (1 forward, -1 back) is for the card's motion (spec 4.3). The report's cards, or the compare page's steps
+// (D151): the section with a data-mode is the one or the other.
+function showStep(index, direction) {
+  const section = document.querySelector("#sheet-body [data-mode]");
+  const cards = section.querySelectorAll(".kn-grid > .kn, .compare-steps > .compare-step");
+  if (index < 0 || index >= cards.length) return;
+  finishMotion(section);   // D150: a click never waits; the last step's motion ends where it was going
+  const leaving = [...cards].find((card) => card.classList.contains("current")), entering = cards[index];
+  if (entering !== leaving) {   // before the swap: the leaving card is copied as it shows on the stage
+    turnStep(leaving, entering, direction);
+    drawPictures(entering);
+  }
+  leaving?.classList.remove("current");
+  entering.classList.add("current");
+  section.querySelector(".story-count").textContent = `${index + 1} / ${cards.length}`;
+  for (const dot of section.querySelectorAll(".story-dot")) {
+    if (Number(dot.dataset.step) === index) dot.setAttribute("aria-current", "step");
+    else dot.removeAttribute("aria-current");
+  }
+  const back = document.getElementById("story-back"), next = document.getElementById("story-next");
+  back.disabled = index === 0;
+  next.disabled = index === cards.length - 1;
+  // the button pressed went off (Back on step 1, Next on the last): the focus moves to the other one, not to the page
+  if (document.activeElement === back && back.disabled) next.focus();
+  if (document.activeElement === next && next.disabled) back.focus();
+  if (state.compareOpen) story.compareStep = index;
+  else story.step = index;
+}
+
+function setAllAtOnce(on) {
+  story.allAtOnce = on;
+  if (state.compareOpen) {   // D151: the compare page's two layouts are drawn apart; it has no map to keep still
+    renderSheet({ keepScroll: true });
+    return;
+  }
+  const section = document.querySelector("#sheet-body .key-numbers[data-mode]");
+  finishMotion(section);   // all at once has no step motion (D150): a leaving card's copy must not land in the grid
+  section.dataset.mode = on ? "all" : "steps";
+  document.getElementById("story-mode").textContent = t(on ? "storySteps" : "storyAll");
+  placeStage();   // the band changed place and size: the map resizes and refitHold centres the area again
+}
+
+// The arrow keys step only on the report or the compare page in steps (D151), with no dialog or bar menu open, and
+// never from a field or the map, where they move the cursor or pan the map (spec 4.2, Review Focus 3)
+function storyKeysOn() {
+  const stepping = document.querySelector('#sheet-body [data-mode="steps"]');
+  const somethingOpen = document.querySelector("dialog[open], .bar-menu:not([hidden]), #store-card:not([hidden])");
+  const focus = document.activeElement;
+  const keysTaken = focus?.matches("input, select, textarea") || focus === state.map?.getCanvas();
+  return Boolean(stepping) && !somethingOpen && !keysTaken;
+}
+
 // The chosen trade's values in every area, for where this one stands
 function tradeValues(key) {
   return state.data.dongs.map((d) => d.trades[state.trade]?.[key]).filter(Number.isFinite);
@@ -2260,28 +2374,48 @@ function tradeValues(key) {
 // The shops against the usual for the crowd (D81), the year's change, and the gap in near-black when there are fewer
 function shopsCard(values, name) {
   const shops = values.shops ?? 0, change = values.shops_change;
-  const expected = isKnown(values.expected) ? Math.round(values.expected) : null;
+  const expected = isKnown(values.expected) ? Math.round(values.expected) : null, pair = shopsPair(values);
   return card({
     key: "shops", main: true, label: t("knShops", tradeName(state.trade)),
     sentence: t("knShopsSentence", name, shops, expected),
-    graph: expected === null ? "" : pairBars({ name: t("pairHere"), value: shops, text: t("shopsNumber", shops) },
-      { name: t("pairUsualCrowd"), value: expected, text: t("shopsAbout", expected) }),
+    graph: pair ? pairBars(...pair) : "",
     more: isKnown(change) ? `<p>${t("knShopsMore", shops - change, shops)}</p>` : "",
     compare: !isKnown(change) ? t("knNoYearAgo") : change === 0 ? t("sameYearAgo") : t("knShopsChange", signed(change)),
     chip: expected !== null && values.resid <= -1 ? brandChip(t("fewerVerdict", Math.max(1, expected - shops))) : "",
   });
 }
 
-function salesCard(values, name) {
+// The two bars of the shops, sales and rent cards, each with its words: this area's value, then the usual one; null
+// when the card draws none. The compare page draws the same pairs on one scale (D151).
+function shopsPair(values) {
+  if (!isKnown(values.expected)) return null;
+  const shops = values.shops ?? 0, expected = Math.round(values.expected);
+  return [{ name: t("pairHere"), value: shops, text: t("shopsNumber", shops) },
+          { name: t("pairUsualCrowd"), value: expected, text: t("shopsAbout", expected) }];
+}
+
+function salesPair(values) {
   const sales = values.sales_per_shop, usual = state.medians[state.trade].sales;
+  if (!isKnown(sales) || !(usual > 0)) return null;
+  return [{ name: t("pairHere"), value: sales, text: formatWon(sales) }, { name: t("pairUsualSeoul"), value: usual, text: formatWon(usual) }];
+}
+
+function rentPair(dong) {
+  const rent = dong.kpi.rent_small_shop, usual = state.middleRent;
+  if (dong.info.rent_area_km > RENT_FAR_KM || !isKnown(rent) || !(usual > 0)) return null;
+  return [{ name: t("pairHere"), value: rent, text: formatWon(shopRentMonth(rent)) },
+          { name: t("pairUsualSeoul"), value: usual, text: formatWon(shopRentMonth(usual)) }];
+}
+
+function salesCard(values, name) {
+  const sales = values.sales_per_shop, usual = state.medians[state.trade].sales, pair = salesPair(values);
   if (!isKnown(sales)) {
     return card({ key: "sales", label: t("knSales"), sentence: t("knSalesNone", name),
                   compare: isKnown(usual) ? t("knSeoulCompare", name, formatWon(usual)) : "" });
   }
   return card({
     key: "sales", label: t("knSales"), sentence: t("knSalesSentence", name, formatWon(roundForStory(sales))),
-    graph: usual > 0 ? pairBars({ name: t("pairHere"), value: sales, text: formatWon(sales) },
-      { name: t("pairUsualSeoul"), value: usual, text: formatWon(usual) }) : "",
+    graph: pair ? pairBars(...pair) : "",
     more: `<p>${t("knSalesMonth", formatWon(sales / 3))}</p>`,
     compare: joinCompare(salesChangeText(values.sales_change), vsUsual(sales, usual)),
     chip: tileChip(sales, tradeValues("sales_per_shop"), false),
@@ -2368,19 +2502,23 @@ function peopleCard(dong, night) {
   });
 }
 
-// Rent as a founder counts it: what a 10-pyeong (33 ㎡) shop pays a month (rent: 천원 per ㎡ a month), against
-// Seoul's middle area; a survey point more than RENT_FAR_KM away says nothing about this area (D116)
+// What a 10-pyeong (33 ㎡) shop pays a month, from rent in 천원 per ㎡ a month
+function shopRentMonth(perSquareMetre) {
+  return perSquareMetre * 1000 * 33;
+}
+
+// Rent as a founder counts it: what a 10-pyeong shop pays a month, against Seoul's middle area; a survey point more
+// than RENT_FAR_KM away says nothing about this area (D116)
 function rentCard(dong) {
   const rent = dong.kpi.rent_small_shop, km = dong.info.rent_area_km;
   const where = t("knRentWhere", escapeHtml(surveyPointName(dong)), km === 0 ? 0 : km.toFixed(1));
   if (km > RENT_FAR_KM) return card({ key: "rent", label: t("knRent"), sentence: t("knRentFarSentence", km.toFixed(1)), compare: where });
   if (!isKnown(rent)) return card({ key: "rent", label: t("knRent"), sentence: t("knRentNone"), compare: where });
-  const month = (perSquareMetre) => perSquareMetre * 1000 * 33;
   const near = state.data.dongs.filter((d) => d.info.rent_area_km <= RENT_FAR_KM).map((d) => d.kpi.rent_small_shop).filter(Number.isFinite);
+  const pair = rentPair(dong);
   return card({
-    key: "rent", label: t("knRent"), sentence: t("knRentSentence", formatWon(roundForStory(month(rent)))),
-    graph: state.middleRent > 0 ? pairBars({ name: t("pairHere"), value: rent, text: formatWon(month(rent)) },
-      { name: t("pairUsualSeoul"), value: state.middleRent, text: formatWon(month(state.middleRent)) }) : "",
+    key: "rent", label: t("knRent"), sentence: t("knRentSentence", formatWon(roundForStory(shopRentMonth(rent)))),
+    graph: pair ? pairBars(...pair) : "",
     more: `<p>${where}</p>`,
     compare: joinCompare(t("rentNumber", rent), vsUsual(rent, state.middleRent)), chip: tileChip(rent, near, true),
   });
@@ -2408,24 +2546,31 @@ function spendingCard(dong, trade) {
   const highlight = TRADE_SPENDING[trade] ?? finding.kind;
   const byShare = [...SPENDING_KINDS].sort((a, b) => spending[b] - spending[a]);
   const shown = new Set([...byShare.slice(0, 4), highlight, finding.kind]);
-  const bars = byShare.filter((kind) => shown.has(kind)).map((kind) => `<div class="spend-row${kind === highlight ? " on" : ""}">`
-    + `<span class="spend-name">${escapeHtml(name(kind))}</span><span class="spend-track">`
-    + `<i class="spend-fill" style="width:${spending[kind].toFixed(1)}%"></i>`
-    + `<i class="spend-usual" style="left:${usual[kind].toFixed(1)}%"></i></span></div>`);
   const rows = byShare.map((kind) => `<tr><td>${escapeHtml(name(kind))}</td><td>${spending[kind].toFixed(1)}%</td>`
     + `<td>${t("knSpendingCell", usual[kind].toFixed(1))}</td></tr>`);
   return card({
     key: "spending", label: t("knSpending"), sentence,
-    graph: `<div class="spend-bars">${bars.join("")}</div>`,
+    graph: spendingBars(spending, byShare.filter((kind) => shown.has(kind)), highlight),
     more: `<table class="figures">${rows.join("")}</table><p>${t("knSpendingNote")}</p>`,
     compare: t("knSpendingCompare", name(highlight), won(spending[highlight]), won(usual[highlight])),
   });
 }
 
+// The spending card's bars: one row per kind, in the order given, the highlighted kind in blue, each with the tick
+// of Seoul's ordinary area
+function spendingBars(spending, kinds, highlight) {
+  const usual = state.spendingUsual, names = t("spendingKinds");
+  const rows = kinds.map((kind) => `<div class="spend-row${kind === highlight ? " on" : ""}">`
+    + `<span class="spend-name">${escapeHtml(names[kind])}</span><span class="spend-track">`
+    + `<i class="spend-fill" style="width:${spending[kind].toFixed(1)}%"></i>`
+    + `<i class="spend-usual" style="left:${usual[kind].toFixed(1)}%"></i></span></div>`);
+  return `<div class="spend-bars">${rows.join("")}</div>`;
+}
+
 // ----- The cards' pictures -----
-// Two bars: this area in ink, the usual hatched (the "typical" style), each with its name and value above it
-function pairBars(here, usual) {
-  const top = Math.max(here.value, usual.value) || 1;
+// Two bars: this area in ink, the usual hatched (the "typical" style), each with its name and value above it. top is
+// the value of a full bar: the longer of the two, or the compare page's longest among its areas (D151)
+function pairBars(here, usual, top = Math.max(here.value, usual.value) || 1) {
   const row = (part, typical) => `<div class="pair-row"><span class="pair-text">${escapeHtml(part.name)} · ${escapeHtml(part.text)}</span>`
     + `<i${typical ? ' class="typical"' : ""} style="width:${part.value > 0 ? Math.max(1, (100 * part.value) / top).toFixed(1) : 0}%"></i></div>`;
   return `<div class="pair-bars">${row(here, false)}${row(usual, true)}</div>`;
@@ -2446,15 +2591,26 @@ function housesGraph(rate, risky) {
 
 const SALES_BANDS = [[0, 6], [6, 11], [11, 14], [14, 17], [17, 21], [21, 24]];   // the hours of t("timeBands")
 
-// One line of the day from 10:00 to 24:00 (the team note), the busiest band in blue with an ink edge. D117: it starts
-// at 06:00 when 6–11h is the busiest band, and runs on to 06:00 for night trades (D115) or when 0–6h is the busiest.
-function timeStrip(shares, { night = false } = {}) {
+// The hours of the line of the day, from 10:00 to 24:00 (the team note). D117: it starts at 06:00 when 6–11h is the
+// busiest band, and runs on to 06:00 (30) for night trades (D115) or when 0–6h is the busiest.
+function timeWindow(shares, night) {
   const busiest = shares.indexOf(Math.max(...shares));
-  const start = busiest === 1 ? 6 : 10, end = night || busiest === 0 ? 30 : 24;
+  return [busiest === 1 ? 6 : 10, night || busiest === 0 ? 30 : 24];
+}
+
+// One line of the day over timeWindow's hours, the busiest band in blue with an ink edge. span: the compare page's
+// window shared by its areas (D151); every line on it shows the same hours, the bands' ends where they fit.
+function timeStrip(shares, { night = false, span = null } = {}) {
+  const busiest = shares.indexOf(Math.max(...shares));
+  const [start, end] = span ?? timeWindow(shares, night);
   const [from, to] = busiest === 0 ? [24, 30] : SALES_BANDS[busiest];
   const at = (hour) => (100 * (Math.min(end, Math.max(start, hour)) - start)) / (end - start);
-  const ticks = [];   // the band's ends always, then the line's ends (and 17:00 for a night trade) where they fit
-  for (const hour of [from, to, start, end, ...(night ? [17] : [])]) {
+  // the hours named under the line, each where it fits: the band's ends always, then the line's ends (and 17:00 for a
+  // night trade); on a shared span the line's ends, then every band's ends, so every area's line names the same hours
+  const lineEnds = [start, end, ...(night ? [17] : [])];
+  const hours = span ? [...lineEnds, ...SALES_BANDS.flat()] : [from, to, ...lineEnds];
+  const ticks = [];
+  for (const hour of hours) {
     if (ticks.every((kept) => Math.abs(at(kept) - at(hour)) >= 12)) ticks.push(hour);
   }
   ticks.sort((a, b) => a - b);
@@ -2821,33 +2977,139 @@ function compareCells(dong) {
   const cells = new Map();
   for (const card of template.content.querySelectorAll("[data-card]")) {
     const part = (selector) => card.querySelector(selector).innerHTML;
-    cells.set(card.dataset.card, { label: part(".kn-label"), sentence: part(".kn-sentence"), compare: part(".kn-compare") });
+    cells.set(card.dataset.card, { label: part(".kn-label"), labelText: card.querySelector(".kn-label").textContent,
+                                   sentence: part(".kn-sentence"), compare: part(".kn-compare") });
   }
   return cells;
 }
 
+// D151 (spec 4.5): the compare page steps through the cards like the report, each area's picture on one scale; "See all
+// at once" shows the columns (D146). The two layouts are drawn apart: the page has no map that a redraw would move.
 function compareView() {
   // building the cards runs resetGrownCards for each area: the open report's grown cards are put back afterwards
   const grown = { report: grownCards.report, keys: new Set(grownCards.keys) };
   const areas = state.compared.map((dong) => ({ dong, cells: compareCells(dong) }));
   grownCards.report = grown.report;
   grownCards.keys = grown.keys;
+  if (story.compareTrade !== state.trade) {   // another business type starts at step 1; an area in or out keeps the step
+    story.compareTrade = state.trade;
+    story.compareStep = 0;
+  }
   const rowKeys = [...areas[0].cells.keys()];   // the same trade for every area: the same cards in the same order
+  const controls = storyControls(rowKeys.map((key) => areas[0].cells.get(key).labelText), story.compareStep);
+  return `<div class="sheet-header"><button type="button" class="back-button" id="sheet-back">${backLabel()}</button>
+      <div class="sheet-heading"><h2 class="sheet-title">${t("compareTitle")}</h2></div></div>
+    <section class="compare-page" data-mode="${story.allAtOnce ? "all" : "steps"}">
+      ${story.allAtOnce ? controls + compareColumns(areas, rowKeys) : compareSteps(areas, rowKeys, controls)}
+    </section>
+    <button type="button" class="text-button" id="clear-compare">${t("clearCompare")}</button>`;
+}
+
+// An area's head: its name and district, an × to take it out and "Open report"
+function compareHead(dong) {
+  return `<div class="compare-head"><p class="compare-name">${escapeHtml(placeName(dong))}</p><p class="compare-gu">${escapeHtml(guName(dong))}</p>
+        <button type="button" class="icon-button compare-remove" data-code="${dong.code}" aria-label="${escapeHtml(t("removeFromCompare", placeName(dong)))}">×</button>
+        <button type="button" class="secondary-button compare-open-report" data-code="${dong.code}">${t("openReport")}</button></div>`;
+}
+
+// "See all at once" (D146): one column per area, the cards' names as rows
+function compareColumns(areas, rowKeys) {
   const rowNames = rowKeys.map((key) => `<p class="compare-rowname" data-card="${key}">${areas[0].cells.get(key).label}</p>`);
   const columns = areas.map(({ dong, cells }) => {
     const rows = rowKeys.map((key) => `<div class="compare-cell" data-card="${key}"><p class="kn-sentence">${cells.get(key).sentence}</p>`
       + `<p class="kn-compare">${cells.get(key).compare}</p></div>`);
     return `<div class="compare-col" data-code="${dong.code}">
-      <div class="compare-head"><p class="compare-name">${escapeHtml(placeName(dong))}</p><p class="compare-gu">${escapeHtml(guName(dong))}</p>
-        <button type="button" class="icon-button compare-remove" data-code="${dong.code}" aria-label="${escapeHtml(t("removeFromCompare", placeName(dong)))}">×</button>
-        <button type="button" class="secondary-button compare-open-report" data-code="${dong.code}">${t("openReport")}</button></div>
+      ${compareHead(dong)}
       ${rows.join("")}</div>`;
   });
-  return `<div class="sheet-header"><button type="button" class="back-button" id="sheet-back">${backLabel()}</button>
-      <div class="sheet-heading"><h2 class="sheet-title">${t("compareTitle")}</h2></div></div>
-    <div class="compare-grid" style="--columns:${areas.length}; --rows:${rowKeys.length + 1}">
-      <div class="compare-names"><div class="compare-head"></div>${rowNames.join("")}</div>${columns.join("")}</div>
-    <button type="button" class="text-button" id="clear-compare">${t("clearCompare")}</button>`;
+  return `<div class="compare-grid" style="--columns:${areas.length}; --rows:${rowKeys.length + 1}">
+      <div class="compare-names"><div class="compare-head"></div>${rowNames.join("")}</div>${columns.join("")}</div>`;
+}
+
+// The steps: the areas' heads in a row, then the stage, the controls over one step per card. A step is the card's name
+// and one row per area in the heads' order: its name, its picture on the areas' shared scale, its sentence and
+// comparison line. The steps sit in a box of their own (display: contents), so the copy of a leaving step that
+// turnStep puts after it stays out of the steps' list, in the same cell of the stage.
+function compareSteps(areas, rowKeys, controls) {
+  const dongs = areas.map(({ dong }) => dong);
+  const steps = rowKeys.map((key, index) => {
+    const pictures = comparePictures(key, dongs);
+    const rows = areas.map(({ dong, cells }) => `<div class="compare-row" data-code="${dong.code}">`
+      + `<p class="compare-row-name">${escapeHtml(placeName(dong))}</p>`
+      + `<div class="compare-row-picture" aria-hidden="true">${pictures.get(dong.code)}</div>`
+      + `<div class="compare-row-words"><p class="kn-sentence">${cells.get(key).sentence}</p>`
+      + `<p class="kn-compare">${cells.get(key).compare}</p></div></div>`);
+    return `<div class="compare-step${index === story.compareStep ? " current" : ""}" data-card="${key}">`
+      + `<h3 class="compare-step-title">${areas[0].cells.get(key).label}</h3>${rows.join("")}</div>`;
+  });
+  return `<div class="compare-heads" style="--columns:${areas.length}">${dongs.map(compareHead).join("")}</div>
+    <div class="compare-stage">${controls}<div class="compare-steps">${steps.join("")}</div></div>`;
+}
+
+const COMPARED_SPENDING_KINDS = 4;
+
+// The spending rows of the compare page: the same kinds for every area, the business type's kind (D120) first, then
+// the kinds that take the most money across the areas together, until there are four
+function compareSpendingKinds(dongs, trade) {
+  const total = (kind) => dongs.reduce((sum, dong) => sum + dong.spending[kind], 0);
+  const byTotal = [...SPENDING_KINDS].sort((a, b) => total(b) - total(a));
+  const tradeKind = TRADE_SPENDING[trade];
+  if (tradeKind) return [...new Set([tradeKind, ...byTotal])].slice(0, COMPARED_SPENDING_KINDS);
+  // without one, each area's row is blue on the kind its own card names, so each of those has a row (D154); at most
+  // MAX_COMPARED of them, then the biggest, all biggest first
+  const ownKinds = dongs.map((dong) => spendingFinding(dong.spending, state.spendingUsual).kind);
+  return [...new Set([...ownKinds, ...byTotal])].slice(0, COMPARED_SPENDING_KINDS).sort((a, b) => total(b) - total(a));
+}
+
+// One card's pictures on the compare page, by area code: the report's own picture at its small size, on one scale for
+// all the areas (spec 4.5); "" for people and for an area without the number, whose row gives the card's reason
+function comparePictures(key, dongs) {
+  const pictures = new Map(dongs.map((dong) => [dong.code, ""]));
+  const values = (dong) => dong.trades[state.trade] ?? {};
+  const enoughShops = (dong) => (values(dong).shops ?? 0) >= MIN_MIX_SHOPS;   // the time and buyers cards' rule
+  switch (key) {
+    case "shops":
+    case "sales":
+    case "rent": {
+      const pairOf = { shops: (dong) => shopsPair(values(dong)), sales: (dong) => salesPair(values(dong)), rent: rentPair }[key];
+      const pairs = dongs.map((dong) => [dong.code, pairOf(dong)]).filter(([, pair]) => pair);
+      // a full bar is the longest bar of all, the areas' own and the usual ones, so no bar is cut
+      const top = Math.max(...pairs.flatMap(([, pair]) => pair.map((part) => part.value))) || 1;
+      for (const [code, pair] of pairs) pictures.set(code, pairBars(...pair, top));
+      break;
+    }
+    case "closures": {
+      const rates = tradeValues("close_rate");
+      for (const dong of dongs) {
+        const close = values(dong).close_rate;
+        if (isKnown(close)) pictures.set(dong.code, housesGraph(close, tileStatus(close, rates, true) === "risk"));
+      }
+      break;
+    }
+    case "time": {
+      const night = state.nightTrades.has(state.trade);
+      const withLine = dongs.filter((dong) => values(dong).time && enoughShops(dong));
+      // one window for every line: the earliest start and the latest end of the areas' own (D117)
+      const windows = withLine.map((dong) => timeWindow(values(dong).time, night));
+      const span = [Math.min(...windows.map(([start]) => start)), Math.max(...windows.map(([, end]) => end))];
+      for (const dong of withLine) pictures.set(dong.code, timeStrip(values(dong).time, { night, span }));
+      break;
+    }
+    case "buyers":
+      for (const dong of dongs.filter((d) => values(d).age && enoughShops(d))) {
+        pictures.set(dong.code, pieGraph(values(dong).age));
+      }
+      break;
+    case "spending": {
+      const kinds = compareSpendingKinds(dongs, state.trade);
+      for (const dong of dongs) {
+        const highlight = TRADE_SPENDING[state.trade] ?? spendingFinding(dong.spending, state.spendingUsual).kind;   // as the card
+        pictures.set(dong.code, spendingBars(dong.spending, kinds, highlight));
+      }
+      break;
+    }
+  }
+  return pictures;
 }
 
 // The last area taken out leaves nothing to compare: it acts as Clear all
@@ -2911,6 +3173,14 @@ function bindControls() {
     if (!dialogOpen && !state.card && isPageOpen()) goBack();
     else closeCard();
   });
+  // D149, D151: ← and → step the report's cards and the compare page's; with a modifier they stay the browser's (Alt + ←
+  // is its Back)
+  document.addEventListener("keydown", (event) => {
+    const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!direction || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !storyKeysOn()) return;
+    event.preventDefault();
+    showStep(currentStep() + direction, direction);
+  });
   bindMenu(document.getElementById("trade-menu-button"), document.getElementById("trade-menu-list"));
   bindMenu(document.getElementById("layer-toggle"), document.getElementById("layer-menu"));
   document.getElementById("trade-clear").addEventListener("click", startOver);
@@ -2943,6 +3213,13 @@ function bindSheet() {
   }
   on("toggle-leads", () => { state.allLeads = !state.allLeads; renderSheet({ keepScroll: true }); });
   for (const button of document.querySelectorAll("#sheet-body .kn-grow")) button.addEventListener("click", () => toggleCard(button));
+  on("story-back", () => showStep(currentStep() - 1, -1));
+  on("story-next", () => showStep(currentStep() + 1, 1));
+  for (const dot of document.querySelectorAll("#sheet-body .story-dot")) {
+    const index = Number(dot.dataset.step);
+    dot.addEventListener("click", () => showStep(index, index < currentStep() ? -1 : 1));
+  }
+  on("story-mode", () => setAllAtOnce(!story.allAtOnce));
   on("start-tour", beginTour);
   on("start-hide", () => { state.startHidden = true; renderSheet(); });
   on("start-show", () => { state.startHidden = false; renderSheet(); });
@@ -3228,9 +3505,9 @@ function customerResults() {
     ${narrow.length ? `<p class="fine-print">${t("customersMatching", rows.length)}</p>` : ""}`;
 }
 
-// The top areas as bars, with Seoul's ordinary area as a dashed line. A group, not an image: each bar is a button.
+// The top areas as bars, with Seoul's ordinary area as a gray tick. A group, not an image: each bar is a button.
 function customerBars(rows, typical) {
-  const highest = Math.max(rows[0].count, typical);   // the dashed line stays inside the track
+  const highest = Math.max(rows[0].count, typical);   // the tick stays inside the track
   const share = (value) => `${((100 * value) / highest).toFixed(1)}%`;
   const bars = rows.map(({ dong, count }) => {
     const similar = state.extraKinds.length ? `<span class="customer-line">${t("similarLine", similarShops(dong))}</span>` : "";
@@ -3339,6 +3616,9 @@ async function startSimulation(lng, lat) {
   state.selected = dong;
   showOutline("dong-selected", dong);
   syncFocus();   // the cover lifts now, not after the district files load
+  // the page and its band before the camera aims: a move under way when the map's box changes size lands where it
+  // was aimed in the old box (a report in steps has a narrower band, D149)
+  renderSheet();
   drawPins();
   renderLayerControl();
   state.map.easeTo({ center: [lng, lat], zoom: simulationZoom(lng, lat), offset: freeAreaOffset(), duration: 800 });
